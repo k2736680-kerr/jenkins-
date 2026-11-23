@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# supervisor eventlistener（定稿 r18）
+# 任一 program 进入 PROCESS_STATE_FATAL → 结束 supervisord（PID 1）
+# → 容器退出 → Docker restart 策略接手
+set -euo pipefail
+
+ready() { printf 'READY\n'; }
+
+ready
+while true; do
+  IFS= read -r header || exit 0
+  len=0
+  event=""
+  # shellcheck disable=SC2086
+  for kv in $header; do
+    case "$kv" in
+      len:*) len="${kv#len:}" ;;
+      eventname:*) event="${kv#eventname:}" ;;
+    esac
+  done
+  if [ "${len}" -gt 0 ]; then
+    head -c "${len}" >/dev/null || true
+  fi
+  printf 'RESULT 2\nOK'
+  if [ "${event}" = "PROCESS_STATE_FATAL" ]; then
+    echo "[fatal-watchdog] PROCESS_STATE_FATAL → stop container" >&2
+    kill -TERM 1 2>/dev/null || true
+    exit 0
+  fi
+  ready
+done

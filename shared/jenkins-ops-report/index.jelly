@@ -1,0 +1,73 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
+  <l:layout title="${it.title}">
+    <st:include page="sidepanel.jelly" it="${it.run}"/>
+    <l:main-panel>
+      <h1>${it.title}</h1>
+      <j:choose>
+        <j:when test="${it.liveLog}">
+          <p id="ops-live-hint" style="margin:8px 0 12px;color:#666;">正在拉取最新日志…</p>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px;">
+            <label><input type="radio" name="ops-lines" value="100" checked="${it.defaultLines==100}"/> 最近 100 行</label>
+            <label><input type="radio" name="ops-lines" value="500" checked="${it.defaultLines==500}"/> 最近 500 行</label>
+            <label><input type="checkbox" id="ops-auto" checked="checked"/> 自动刷新（约 2 秒）</label>
+            <button type="button" id="ops-refresh" class="jenkins-button">立即刷新</button>
+            <span id="ops-stamp" style="color:#888;font-size:12px;"></span>
+          </div>
+          <pre id="ops-live-body" style="white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;line-height:1.55;min-height:240px;background:var(--background,#f6f6f6);padding:12px;border-radius:6px;">${it.body}</pre>
+          <script type="text/javascript"><![CDATA[
+(function(){
+  var body=document.getElementById('ops-live-body');
+  var hint=document.getElementById('ops-live-hint');
+  var stamp=document.getElementById('ops-stamp');
+  var auto=document.getElementById('ops-auto');
+  var def=${it.defaultLines};
+  var radios=document.querySelectorAll('input[name=ops-lines]');
+  radios.forEach(function(r){r.checked=(String(r.value)===String(def));});
+  var busy=false, timer=null;
+  function lines(){
+    var el=document.querySelector('input[name=ops-lines]:checked');
+    return el?el.value:String(def||100);
+  }
+  function now(){
+    var d=new Date();
+    function z(n){return n<10?'0'+n:''+n;}
+    return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+' '+z(d.getHours())+':'+z(d.getMinutes())+':'+z(d.getSeconds());
+  }
+  function pull(){
+    if(busy)return;
+    busy=true;
+    hint.textContent='正在拉取最新 '+lines()+' 行…';
+    fetch('tail?lines='+encodeURIComponent(lines()),{credentials:'same-origin',cache:'no-store'})
+      .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
+      .then(function(t){
+        body.textContent=t||'(空)';
+        hint.textContent='已更新（最新 '+lines()+' 行，持续刷新中）';
+        stamp.textContent='上次刷新：'+now();
+      })
+      .catch(function(e){hint.textContent='拉取失败：'+e;})
+      .finally(function(){busy=false;});
+  }
+  function schedule(){
+    if(timer){clearInterval(timer);timer=null;}
+    if(auto.checked){timer=setInterval(pull,2000);}
+  }
+  radios.forEach(function(r){r.addEventListener('change',pull);});
+  auto.addEventListener('change',schedule);
+  document.getElementById('ops-refresh').addEventListener('click',pull);
+  pull();
+  schedule();
+})();
+          ]]></script>
+        </j:when>
+        <j:otherwise>
+          <p id="ops-static-hint" style="margin:8px 0 12px;color:#666;">结果已加载</p>
+          <pre style="white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;line-height:1.55;">${it.body}</pre>
+          <script type="text/javascript">
+            (function(){var h=document.getElementById('ops-static-hint');if(h)h.textContent='结果已加载';})();
+          </script>
+        </j:otherwise>
+      </j:choose>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>

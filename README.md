@@ -1,0 +1,49 @@
+# Jenkins 自动化 · 入口
+
+> 更新：2026-11-21。**只读这里列出的文件。** `_历史归档/` 里是过期内容，不要参考。
+
+## 接手先读（按顺序）
+
+| # | 文件 | 看什么 |
+|---|---|---|
+| 0 | `shared/docs/所有项目通用规则.md` | **所有项目都按这个做**（打包只在 worker、两条分支、两张镜像……） |
+| 0.5 | `projects/vega-api/接入方案.md` | **当前在做的项目** `vega-api`：发布方案（评审稿），审批通过才开始实现 |
+| 1 | `projects/vega-server/发布方案.md` | **§0 现状、§00 已定的决定（不要再问用户）**、整个 PHP 发布方案、下一步 |
+| 2 | `shared/docs/访问凭据与登录方式.md` | 怎么登每台机器、Jenkins API 怎么调 |
+| 3 | `projects/vega-server/完整发布方案-对齐martech.md` | 所有项目通用的 test / main 双分支流程（Go 已跑通） |
+| 4 | `projects/martechmng-be/流水线说明.md` | Go 项目 martechmng-be-ci 实际怎么跑（已对照线上），接新 Go 项目前看 §6 |
+
+账号密码在 `secrets/`（git 忽略）。
+
+## 当前状态（一句话）
+
+vega-server **暂停中**（2026-11-21 下午，用户被安排去做别的项目）。正式服已用 Jenkins 发过一次（#62）。按新方案改共享库还没开始。正式服 10.0.10.5 上有别人在操作，动之前先问用户。详见 `发布方案.md` §0。
+
+## 目录
+
+```text
+jenkins自动化/
+├── README.md                       本文
+├── projects/
+│   ├── vega-server/
+│   │   ├── 发布方案.md              ★ 唯一方案 + 现状 + 决定
+│   │   ├── 完整发布方案-对齐martech.md   通用流程
+│   │   └── 定稿/                    成品文件（Dockerfile、compose 模板、部署脚本、入口、目标 Jenkinsfile）
+│   ├── martechmng-be/               Go 项目，流水线 martechmng-be-ci 在用
+│   └── sirius-proxy/
+├── shared/
+│   ├── docs/                        访问凭据、目录挂载端口日志标准、服务器目录标准、新项目接入清单、mac 节点
+│   ├── jenkins-library/             155 上共享库的只读快照（不要在这里改，见 _SNAPSHOT.txt）
+│   ├── jenkins-init.groovy.d/  jenkins-ops-report/  jenkins-dingtalk-oidc/  scripts/
+├── secrets/                         账号密码（git 忽略）
+└── _历史归档/                       过期内容
+```
+
+## 一句话记住方案
+
+- 两条分支：`test` 发测试服；`main` 发测试服 → 审批 → 正式服。
+- 两层镜像：基础镜像（PHP + 扩展）很少打，应用镜像每次打，`FROM` 基础镜像。
+- 测试服 amd64、正式服 arm64：同一提交打两张，部署前自动对比。
+- 一个容器：nginx + php-fpm + 代码，bash `wait -n` 管进程。
+- 日志走 stdout/stderr → Docker → OTel。镜像仓库按部署机器所在地选：国内广州，海外新加坡。
+- 审批正式只有 Jenkins admin 角色能点。AI 不改权限、不新建任务。

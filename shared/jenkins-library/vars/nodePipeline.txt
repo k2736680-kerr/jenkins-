@@ -1,0 +1,6 @@
+Node 项目验证。在 build 节点检出代码，用 Docker 镜像执行测试命令。
+
+默认镜像 node:24。
+有 package-lock.json 时执行 npm ci，否则 npm install，然后 npm test。
+参数与 goPipeline 相同，但没有 checkMigrations，也不会自动加 GOPROXY。
+用 pnpm 或 yarn 时传入自己的 testCmd。

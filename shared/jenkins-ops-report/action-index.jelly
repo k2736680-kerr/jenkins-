@@ -1,0 +1,215 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define"
+	xmlns:l="/lib/layout" xmlns:t="/lib/hudson" xmlns:f="/lib/form">
+  <j:set var="escapeEntryTitleAndDescription" value="false"/>
+  <f:entry title="${h.escape(it.name)}" description="${it.formattedDescription}">
+    <div class="jenkins-select" name="parameter" id="ops-action-param">
+      <input type="hidden" name="name" value="${it.name}" />
+      <select class="jenkins-select__input" name="value" id="ops-action-select">
+        <j:forEach var="value" items="${it.choices}">
+          <f:option selected="${it.defaultParameterValue.value==value}">${value}</f:option>
+        </j:forEach>
+      </select>
+    </div>
+    <div id="ops-action-hint" style="margin-top:8px;color:#666;font-size:13px;">正在加载参数…</div>
+    <div id="ops-action-error" style="display:none;margin-top:8px;color:#c00;font-size:13px;font-weight:600;"></div>
+  </f:entry>
+  <script type="text/javascript"><![CDATA[
+(function(){
+  var guardBound=false;
+  function rowFor(name){
+    var inputs=document.querySelectorAll('input[type=hidden][name=name]');
+    for(var i=0;i<inputs.length;i++){
+      if(inputs[i].value===name){
+        return inputs[i].closest('.jenkins-form-item')
+          || inputs[i].closest('div[name=parameter]')
+          || inputs[i].closest('.form-group')
+          || inputs[i].parentElement;
+      }
+    }
+    return null;
+  }
+  function setVisible(el, on){
+    if(!el)return;
+    el.style.display=on?'':'none';
+  }
+  function paramInput(name){
+    var row=rowFor(name);
+    if(!row)return null;
+    // 绝不能命中我们插入的 file picker：否则会把内容写到 input[type=file]，
+    // textarea(CONFIG_YAML) 仍为空，提交后服务端报「请选择本地配置文件」。
+    if(name==='CONFIG_YAML'){
+      return row.querySelector('textarea') || row.querySelector('input[type=text]');
+    }
+    return row.querySelector('textarea,input[type=text],select');
+  }
+  function yamlTextarea(){
+    return paramInput('CONFIG_YAML');
+  }
+  function showError(msg){
+    var err=document.getElementById('ops-action-error');
+    if(!err){ if(msg) alert(msg); return; }
+    err.style.display=msg?'block':'none';
+    err.textContent=msg||'';
+  }
+  var HINT={
+    '流水线':'代码 CD：验证 / 测发 / 正式。',
+    '服务重启':'只重启测试环境服务。',
+    '健康检查':'只读探活，不改环境。',
+    '配置':'同一入口。先选环境（test/prod），再选「导出配置」或「上传发布」。导出只下载；上传会写入并重启。'
+  };
+  function ensureFilePicker(){
+    var row=rowFor('CONFIG_YAML');
+    if(!row) return;
+    if(document.getElementById('ops-config-file-picker')) return;
+    var box=document.createElement('div');
+    box.id='ops-config-file-picker-wrap';
+    box.style.margin='8px 0';
+    box.innerHTML='<label style="font-size:13px;color:#333;">选择本地 config 文件（自动填入下方）：</label> '
+      + '<input type="file" id="ops-config-file-picker" accept=".yaml,.yml,text/yaml,text/plain,*/*" />';
+    var ta=row.querySelector('textarea');
+    if(ta && ta.parentElement){
+      ta.parentElement.insertBefore(box, ta);
+    }else{
+      row.appendChild(box);
+    }
+    document.getElementById('ops-config-file-picker').addEventListener('change', function(){
+      var f=this.files && this.files[0];
+      if(!f) return;
+      var reader=new FileReader();
+      reader.onload=function(){
+        var t=yamlTextarea();
+        if(!t){ showError('找不到 CONFIG_YAML 文本框，请刷新页面重试'); return; }
+        t.value=reader.result || '';
+        if(!t.value.replace(/^\s+|\s+$/g,'')){
+          showError('文件内容为空，请换一个 yaml 再试');
+          return;
+        }
+        showError('');
+        t.style.outline='2px solid #2e7d32';
+        setTimeout(function(){ t.style.outline=''; }, 1200);
+      };
+      reader.onerror=function(){ showError('读取本地文件失败'); };
+      reader.readAsText(f);
+    });
+  }
+  function configOp(){
+    var row=rowFor('CONFIG_OP');
+    if(!row) return '';
+    var s=row.querySelector('select');
+    return s ? s.value : '';
+  }
+  function apply(){
+    var sel=document.getElementById('ops-action-select');
+    if(!sel)return;
+    var action=sel.value;
+    var hint=document.getElementById('ops-action-hint');
+    if(hint)hint.textContent=HINT[action]||('已选择：'+action);
+    showError('');
+    var isPipe=action==='流水线';
+    var isCfg=action==='配置';
+    var op=configOp();
+    var isUpload=isCfg && (op==='上传发布' || op==='upload');
+    setVisible(rowFor('LINES'), false);
+    setVisible(rowFor('BRANCH'), isPipe);
+    setVisible(rowFor('VERIFY_ONLY'), isPipe);
+    setVisible(rowFor('FLOW_TEST'), isPipe);
+    setVisible(rowFor('BASE_SHA'), isPipe);
+    setVisible(rowFor('HEAD_SHA'), isPipe);
+    setVisible(rowFor('CONFIG_FILE'), false);
+    setVisible(rowFor('CONFIG_SOURCE'), false);
+    setVisible(rowFor('DRY_RUN'), false);
+    setVisible(rowFor('CONFIG_TARGET'), isCfg);
+    setVisible(rowFor('CONFIG_OP'), isCfg);
+    setVisible(rowFor('CHANGE_NOTE'), isUpload);
+    setVisible(rowFor('CONFIG_YAML'), isUpload);
+    if(isUpload) ensureFilePicker();
+    var wrap=document.getElementById('ops-config-file-picker-wrap');
+    if(wrap) wrap.style.display=isUpload?'':'none';
+    var note=paramInput('CHANGE_NOTE');
+    if(note){
+      if(isUpload) note.setAttribute('required','required');
+      else note.removeAttribute('required');
+    }
+  }
+  function validateConfig(){
+    var sel=document.getElementById('ops-action-select');
+    if(!sel || sel.value!=='配置') return true;
+    var op=configOp();
+    if(op!=='上传发布' && op!=='upload') return true;
+    var noteEl=paramInput('CHANGE_NOTE');
+    var note=(noteEl && noteEl.value || '').replace(/^\s+|\s+$/g,'');
+    if(!note){
+      showError('上传发布必须填写变更说明。');
+      if(noteEl){ noteEl.focus(); noteEl.style.outline='2px solid #c00'; }
+      return false;
+    }
+    if(noteEl) noteEl.style.outline='';
+    var yamlEl=yamlTextarea();
+    var yaml=(yamlEl && yamlEl.value || '').replace(/^\s+|\s+$/g,'');
+    if(!yaml){
+      showError('请先点「选择本地 config 文件」，或把内容粘贴到文本框。');
+      var picker=document.getElementById('ops-config-file-picker');
+      if(picker) picker.focus();
+      else if(yamlEl) yamlEl.focus();
+      return false;
+    }
+    showError('');
+    return true;
+  }
+  function bindGuard(){
+    if(guardBound) return;
+    var forms=document.querySelectorAll('form');
+    for(var i=0;i<forms.length;i++){
+      (function(f){
+        f.addEventListener('submit', function(ev){
+          if(!validateConfig()){
+            ev.preventDefault();
+            ev.stopPropagation();
+            return false;
+          }
+        }, true);
+      })(forms[i]);
+    }
+    document.addEventListener('click', function(ev){
+      var t=ev.target;
+      if(!t) return;
+      var btn=t.closest ? t.closest('button, input[type=submit]') : null;
+      if(!btn) return;
+      var label=((btn.textContent||btn.value||'')+'').replace(/\s+/g,'');
+      var looksBuild=/^(Build|构建|开始构建)/.test(label) || btn.type==='submit';
+      if(!looksBuild) return;
+      if(!validateConfig()){
+        ev.preventDefault();
+        ev.stopPropagation();
+        return false;
+      }
+    }, true);
+    guardBound=true;
+  }
+  function boot(){
+    var sel=document.getElementById('ops-action-select');
+    var hint=document.getElementById('ops-action-hint');
+    if(hint)hint.textContent='参数已就绪，请选择动作';
+    if(!sel)return;
+    sel.addEventListener('change', apply);
+    var opRow=rowFor('CONFIG_OP');
+    if(opRow){
+      var s=opRow.querySelector('select');
+      if(s) s.addEventListener('change', apply);
+    }
+    var note=paramInput('CHANGE_NOTE');
+    if(note){
+      note.addEventListener('input', function(){ showError(''); note.style.outline=''; });
+    }
+    apply();
+    bindGuard();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+  setTimeout(boot, 50);
+  setTimeout(boot, 300);
+  setTimeout(boot, 1000);
+})();
+  ]]></script>
+</j:jelly>

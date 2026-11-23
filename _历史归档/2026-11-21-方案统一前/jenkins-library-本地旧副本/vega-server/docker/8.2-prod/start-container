@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# 单容器：php-fpm8.2 + nginx
+# rootless 部署：容器内全部以 root 运行，rootless 映射为宿主机 deploy，
+# 挂载目录只要归 deploy 即可读写，无需为映射 uid 单独赋权。
+set -euo pipefail
+
+mkdir -p \
+  /var/www/html/storage/framework/{cache,sessions,views} \
+  /var/www/html/storage/logs \
+  /var/www/html/bootstrap/cache \
+  /run/php /data/logs/nginx
+
+# 主机 .env 保持 600，只读挂到 /run/config/app.env，这里复制成容器内 .env
+if [ -f /run/config/app.env ]; then
+  install -o root -g root -m 600 /run/config/app.env /var/www/html/.env
+fi
+
+# 挂载目录可能是旧 www-data 写的，启动时纠正为 root（宿主机 deploy）可写
+chown -R root:root \
+  /var/www/html/storage \
+  /var/www/html/bootstrap/cache \
+  /run/php /data/logs/nginx 2>/dev/null || true
+
+# -F 前台运行，-R 允许 root 跑 worker
+php-fpm8.2 -F -R &
+FPM_PID=$!
+
+# php-fpm 异常退出时让容器跟着退出，避免半死状态
+trap 'kill -TERM "$FPM_PID" 2>/dev/null || true' TERM INT
+
+exec nginx -g 'daemon off;'

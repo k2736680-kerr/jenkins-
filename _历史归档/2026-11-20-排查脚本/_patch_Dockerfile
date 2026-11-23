@@ -1,0 +1,64 @@
+# 构建阶段
+FROM golang:1.26.10-alpine AS builder
+
+# 设置工作目录
+WORKDIR /app
+
+# 设置 Go 代理和镜像源（加速中国大陆访问）
+ENV GOPROXY=https://goproxy.cn,direct \
+    GO111MODULE=on \
+    CGO_ENABLED=0
+
+# 安装必要的构建工具
+RUN apk add --no-cache git make ca-certificates tzdata
+
+# 设置时区
+ENV TZ=Asia/Shanghai
+
+# 复制依赖文件
+COPY go.mod go.sum ./
+
+# 下载依赖
+RUN go mod download
+
+# 安装Wire（依赖注入工具）
+RUN go install github.com/google/wire/cmd/wire@v0.7.0
+
+# 复制源代码
+COPY . .
+
+# 生成Wire代码
+RUN cd cmd/server && wire && cd ../..
+
+# 构建应用
+# CGO_ENABLED=0: 禁用CGO，编译静态二进制文件
+# -ldflags="-w -s": 去除调试信息，减小二进制文件大小
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+    -ldflags="-w -s" \
+    -o server \
+    ./cmd/server
+
+# 运行阶段
+FROM alpine:latest
+
+# 安装运行时依赖
+RUN apk --no-cache add ca-certificates tzdata curl
+
+# 设置时区
+ENV TZ=Asia/Shanghai
+
+WORKDIR /app
+
+# 从构建阶段复制二进制与静态资源
+# static/、data/（含 push-content）打进镜像；config.yaml / admob 仍外挂
+# data/*.mmdb 在 .gitignore 中：缺失时由 geoip.auto_update 启动下载
+COPY --from=builder /app/server .
+COPY --from=builder /app/static ./static
+COPY --from=builder /app/data ./data
+RUN mkdir -p /app/logs
+
+# 暴露端口
+EXPOSE 8080
+
+# 运行应用
+CMD ["./server"]

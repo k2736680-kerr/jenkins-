@@ -1,0 +1,41 @@
+# 统一 .dockerignore（定稿 2026-11-19）
+# 位置：业务仓根目录。必须叫 .dockerignore（不能放 docker/ 子目录）。
+# 作用：瘦身上下文 + 防止密钥/本地产物混入镜像
+
+.git
+.github
+.gitignore
+node_modules
+
+# 注意：**不要**在这里排除 vendor。
+# 跨架构构建时依赖由原生架构预装在 vendor/ 并随上下文带入镜像
+# （app.Dockerfile 的 PREBUILT_VENDOR=1 依赖它能进上下文）。
+# 业务仓本身 gitignore 了 vendor，所以 CI 检出的上下文里不会有它。
+
+# 运行时才产生的内容：用宿主挂载卷，不烤进镜像
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+bootstrap/cache/*.php
+
+# 密钥绝不进镜像
+.env
+.env.*
+!.env.example
+
+# 测试与文档
+tests
+phpunit.xml
+phpunit.xml.dist
+.phpunit.result.cache
+README.md
+docs
+*.md
+
+# 本地临时
+*.log
+.DS_Store
+.idea
+.vscode
+docker-compose*.yml

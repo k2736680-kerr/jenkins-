@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# 单容器：php-fpm8.2 + nginx
+set -euo pipefail
+mkdir -p \
+  /var/www/html/storage/framework/{cache,sessions,views} \
+  /var/www/html/storage/logs \
+  /var/www/html/bootstrap/cache \
+  /run/php /var/log/nginx
+# 主机 .env 保持 600，只读挂到 /run/config/app.env。root 复制进容器后再交给 www-data。
+# 这样 Laravel 仍按自己的规则解析引号和 ${}，不必把密钥文件改成 644。
+if [ -f /run/config/app.env ]; then
+  install -o www-data -g www-data -m 640 /run/config/app.env /var/www/html/.env
+fi
+chown -R www-data:www-data \
+  /var/www/html/storage \
+  /var/www/html/bootstrap/cache \
+  /run/php 2>/dev/null || true
+php-fpm8.2
+exec nginx -g 'daemon off;'

@@ -1,0 +1,4 @@
+﻿155 mirror 只读快照。不要在这里改。
+来源：/data/volumes/jenkins/jenkins-library-mirror
+提交：c7d27f5 2026-11-20 05:23:10 +0800 r18r: force library entrypoint and exec it with bash
+拉取时间：2026-11-21 14:57

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# 业务镜像入口 B：nginx（定稿 2026-11-19 / 推演后修订 r2）
+# 与 php 容器共用同一个业务镜像，由 compose 覆盖 entrypoint 指向本脚本。
+set -euo pipefail
+
+# Debian 的 nginx 包默认把临时目录放在 /var/lib/nginx；
+# 只建 /var/cache/nginx 不够，client_body_temp_path 会报错退出。
+mkdir -p \
+  /data/logs/nginx \
+  /var/lib/nginx/body \
+  /var/lib/nginx/fastcgi \
+  /var/lib/nginx/proxy \
+  /var/lib/nginx/scgi \
+  /var/lib/nginx/uwsgi \
+  /var/cache/nginx \
+  /run
+
+if [ ! -d /var/www/html/public ]; then
+  echo "ERROR: 镜像内缺少 /var/www/html/public（业务仓没有 public 目录？）" >&2
+  exit 1
+fi
+
+# 配置自检：语法错就直接退出，不要起一个半死容器
+nginx -t
+
+exec nginx -g 'daemon off;'

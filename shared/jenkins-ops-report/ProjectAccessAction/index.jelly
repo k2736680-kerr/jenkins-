@@ -1,0 +1,65 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:f="/lib/form">
+  <l:layout title="项目成员 - ${it.job.displayName}" noresearch="true">
+    <st:include it="${it.job}" page="sidepanel.jelly"/>
+    <l:main-panel>
+      <j:choose>
+        <j:when test="${!it.canManage()}">
+          <div class="error">需要 Jenkins 管理员权限才能配置项目成员。</div>
+        </j:when>
+        <j:otherwise>
+          <h1>项目成员 — ${it.job.displayName}</h1>
+          <p>
+            钉钉登录的新用户默认可以进 Jenkins，但<strong>看不到本项目</strong>。
+            管理员在此加人后，成员自动获得：查看、构建/取消、发布测试服（含 test / master→测试服）。
+            <strong>正式服发布仍仅 admin</strong>。
+          </p>
+
+          <h2>当前成员</h2>
+          <j:choose>
+            <j:when test="${it.members.isEmpty()}">
+              <p>暂无成员。请从下方添加。</p>
+            </j:when>
+            <j:otherwise>
+              <table class="jenkins-table sortable">
+                <thead>
+                  <tr><th>显示名</th><th>用户 ID</th><th></th></tr>
+                </thead>
+                <tbody>
+                  <j:forEach var="m" items="${it.members}">
+                    <tr>
+                      <td>${m.display}</td>
+                      <td><code>${m.id}</code></td>
+                      <td>
+                        <f:form method="post" action="remove" name="remove-${m.id}">
+                          <input type="hidden" name="userId" value="${m.id}"/>
+                          <f:submit value="移除"/>
+                        </f:form>
+                      </td>
+                    </tr>
+                  </j:forEach>
+                </tbody>
+              </table>
+            </j:otherwise>
+          </j:choose>
+
+          <h2>添加成员</h2>
+          <f:form method="post" action="add" name="add">
+            <f:entry title="选择已登录过的用户">
+              <select class="jenkins-select__input" name="userId">
+                <option value="">— 选择 —</option>
+                <j:forEach var="c" items="${it.candidates}">
+                  <option value="${c.id}">${c.display} (${c.id})</option>
+                </j:forEach>
+              </select>
+            </f:entry>
+            <f:entry title="或直接填用户 ID（钉钉 OIDC）">
+              <f:textbox name="manualId"/>
+            </f:entry>
+            <f:submit value="添加为项目成员"/>
+          </f:form>
+        </j:otherwise>
+      </j:choose>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>

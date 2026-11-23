@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# PHP-FPM only（与 nginx 分容器；9000 仅 compose 内网）
+set -euo pipefail
+
+mkdir -p \
+  /var/www/html/storage/framework/{cache,sessions,views} \
+  /var/www/html/storage/logs \
+  /var/www/html/bootstrap/cache \
+  /run/php
+chown -R www-data:www-data \
+  /var/www/html/storage \
+  /var/www/html/bootstrap/cache \
+  /run/php 2>/dev/null || true
+
+exec php-fpm8.2 -F

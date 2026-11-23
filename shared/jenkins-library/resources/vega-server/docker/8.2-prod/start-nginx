@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Nginx only（fastcgi_pass → php:9000）
+set -euo pipefail
+
+mkdir -p /var/log/nginx /run
+# 静态与 public 已在镜像内；不挂业务源码
+exec nginx -g 'daemon off;'

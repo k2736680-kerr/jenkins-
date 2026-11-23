@@ -1,0 +1,16 @@
+# private keys — never commit
+*id_ed25519
+*id_ed25519.pub
+*.pem
+*.key
+!**/go.sum
+martech-sgp-deploy-id_ed25519
+service.aiwriter.today_tiger_id_ed25519
+**/__pycache__/
+*.pyc
+.env
+*_dingtalk.env
+*_jenkins_oidc_client.env
+
+secrets/
+*.secret.env

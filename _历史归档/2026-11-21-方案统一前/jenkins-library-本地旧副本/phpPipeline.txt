@@ -1,0 +1,19 @@
+PHP 公共 CI。在 build 节点检出代码，用 Docker 镜像跑标准检查项。
+
+默认镜像：composer:2（可用 image / PHP_IMAGE 覆盖）。
+
+默认检查项（phpSettings，与 phpCdPipeline 共用）：
+1. composer install
+2. composer audit          依赖漏洞（composerAudit:false 可跳过）
+3. php -l                  语法（app/src/routes/config/database）
+4. phpunit                 有 Unit suite 则只跑 Unit，否则全量
+5. 静态分析（可选）         有 composer analyse / phpstan / psalm 才跑
+
+常用参数：
+repo / branch / credentialsId / headSha
+image / testCmd            不传则用上面默认；自定义 testCmd 会整段替换默认
+composerIgnorePlatformReqs 例如 'ext-imagick,ext-grpc'（装依赖时忽略平台扩展）
+composerAudit              默认 true（有公告就失败）；warn 只打印不失败；false 跳过
+env / label / timeoutMinutes
+
+只要 CI 用本入口；CI + 测试服部署用 phpCdPipeline。
