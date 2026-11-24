@@ -1,0 +1,51 @@
+# Jenkins 自动化文档仓 · Agent 持久记忆
+
+> GitHub：`k2736680-kerr/jenkins-`（`~/AutoTestTools/Projects/jenkins自动化`）
+
+## 是什么
+
+Jenkins/CD **文档 + 方案 + 只读共享库快照**，不是在线上直接改 Jenkins 的代码仓。当前焦点：`vega-api` / `vega-server` Go 多架构镜像、`martechmng-be` 参照流水线。
+
+## 接手顺序（必须）
+
+1. `shared/docs/所有项目通用规则.md`
+2. `projects/vega-api/接入方案.md`（当前主方案，**讨论≠已授权上线**）
+3. `projects/vega-server/发布方案.md` §0 / §00
+4. `shared/docs/访问凭据与登录方式.md`（SSH/Jenkins API 方法，**不含明文**）
+5. `projects/martechmng-be/流水线说明.md`
+
+**不要**把 `_历史归档/` 当真相；过期 IP 可能只留在归档里。
+
+## 目录
+
+```text
+projects/          # 各业务发布方案与定稿
+shared/docs/       # 通用规则、端口目录标准、Mac 节点说明
+shared/jenkins-library/   # 155 镜像只读快照（见 _SNAPSHOT.txt，不在此改线上）
+secrets/           # gitignore：servers.env、jenkins.env 等
+```
+
+## 方案铁律（摘要）
+
+- 分支：`test` → 测试；`main` → 测试 → **人工审批** → 正式。
+- 镜像：基础 + 应用；异构则同 commit 打 amd64/arm64，审批后只 pull 不重编。
+- vega：`requireAiReview=false`；martech：等 bot `No findings` 再跑 CD。
+- Worker 不能直连 Docker Hub/gcr；镜像在火山引擎仓；buildx 在 worker 上装系统级插件（Jenkins agent 用户 `gnillor`）。
+- 正式机 IP 以文档为准（旧 `10.0.10.14/15` 已废弃，现 `10.0.10.5` / `10.0.10.6`）；改文档须全仓搜旧 IP。
+- 线上共享库路径：`/data/volumes/jenkins/jenkins-library-mirror`（容器内），非本仓 `shared/jenkins-library/`。
+
+## AI 红线
+
+- **禁止**未经书面方案与用户确认：改 Jenkins 权限、新建 Job、执行全量上线。
+- **禁止**在 AGENTS/README/提交里写明文密码、token、webhook。
+- 凭据只引用文件名：`secrets/servers.env`、`secrets/jenkins.env`；SSH 钥在 `~/AutoTestTools/Secrets/Ssh/`（本机，不进 git）。
+- vega-server **暂停中**时只更新文档/准备，不擅自动正式服（动 `10.0.10.5` 前先问用户）。
+
+## Mac 注意
+
+- 文档编辑与 `ssh jenkins-155` 在 Mac 同样可用；路径写 `~/AutoTestTools/Projects/jenkins自动化`。
+- Windows 专属：部分 `probe` 脚本路径；优先读 `shared/docs` 里的 bash 版说明。
+
+## 先读
+
+- 根 `README.md`（一页索引）
