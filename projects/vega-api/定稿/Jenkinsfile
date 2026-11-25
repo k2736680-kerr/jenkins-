@@ -29,7 +29,7 @@ goCdPipeline(
     test                : [ target: 'test-214', host: '10.0.80.214', sshCredential: 'vega-test-ssh',
                             publishPort: '8181', platform: 'linux/amd64' ],
     prod                : [ target: 'prod-5',  host: '10.0.10.5',  sshCredential: 'prod-deploy-ssh',
-                            publishPort: '19999', platform: 'linux/arm64' ],
+                            publishPort: '8090', platform: 'linux/arm64' ],
 
     deploy              : [
         containerPort : '8080',

@@ -42,7 +42,7 @@ secrets/           # gitignore：servers.env、jenkins.env 等
 - **禁止**未经书面方案与用户确认：改 Jenkins 权限、新建 Job、执行全量上线。
 - **禁止**在 AGENTS/README/提交里写明文密码、token、webhook。
 - 凭据只引用文件名：`secrets/servers.env`、`secrets/jenkins.env`；SSH 钥在 `~/AutoTestTools/Secrets/Ssh/`（本机，不进 git）。
-- vega-api 已按 **镜像内编译**固定（`go-image` + `goImageFromDockerfile`；`#44` 测+正式 `19999` 已验收，钉钉已开）；`BRANCH=test` / `main`→点「发布正式服」。升 Go：改业务仓 Dockerfile `ARG GO_IMAGE`（对齐 `go.mod`）后推分支即可。**不要**再本地 load 镜像绕过仓库；正式机 override **勿**再映射 `8090`。
+- vega-api 已按 **镜像内编译**固定（`go-image` + `goImageFromDockerfile`；流量已切 Docker **`:8090`**，钉钉已开）；`BRANCH=test` / `main`→点「发布正式服」。升 Go：改业务仓 Dockerfile `ARG GO_IMAGE`（对齐 `go.mod`）后推分支即可。**不要**再本地 load 镜像绕过仓库；正式 `publishPort` 为 **`8090`**（勿再写回并行口 `19999`）。
 - vega-server **暂停中**时只更新文档/准备；动 `10.0.10.5` 上非 vega-api 容器前先问用户。
 
 ## Mac 注意

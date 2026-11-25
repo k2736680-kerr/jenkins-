@@ -17,7 +17,7 @@
 
 ## 当前状态（一句话）
 
-- **vega-api：现网 = 镜像内编译**（`goImageFromDockerfile`）。怎么发只看 `projects/vega-api/接入方案.md` **§0**；定稿 `projects/vega-api/定稿/`。测服 + 正式 `#44`（`19999`）已验收；钉钉已开。
+- **vega-api：现网 = 镜像内编译**（`goImageFromDockerfile`）。怎么发看 `projects/vega-api/接入方案.md`；定稿 `projects/vega-api/定稿/`。正式口 **`10.0.10.5:8090`**（已切流）；钉钉已开。
 - **vega-server：仍暂停中**（2026-11-21）。动 `10.0.10.5` 上非本方案容器前先问用户。
 
 ## 目录

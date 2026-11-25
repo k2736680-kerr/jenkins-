@@ -15,8 +15,7 @@
 #       - "host.docker.internal:10.0.80.214"
 #
 # --- 正式服 10.0.10.5 ---
-# 端口由流水线写入基础 compose（19999:8080），override **不要**再写 ports。
-# 曾误写 "8090:8090" → 与现网 systemd :8090 冲突，compose up 失败（#43）。
+# 端口由流水线写入基础 compose（现网 8090:8080），override **不要**再写 ports。
 # services:
 #   app:
 #     user: "0:0"
