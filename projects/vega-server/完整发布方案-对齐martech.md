@@ -132,12 +132,17 @@ vega 现在应保持 `false`。PHP 模板里这个开关一旦设成 `true` 会�
 | `prodImagePlatform` | 架构 | `linux/arm64` |
 | `hostGateway` | 容器访问宿主 | `10.0.10.5` |
 
-镜像名：
+镜像名（**所有项目同一套**，见 `shared/docs/所有项目通用规则.md` §5）：
 
 ```text
-测试 amd64：<imageRepo>:<短sha>-b<构建号>
-正式 arm64：<imageRepo>:<短sha>-b<构建号>-linux-arm64
+<仓库名>:<git-sha7>-<arch>
+例：vega-server:4775b8f-arm64
+
+测试 amd64：<imageRepo>:<git-sha7>-amd64
+正式 arm64：<imageRepo>:<git-sha7>-arm64
 ```
+
+不用构建号，不用 `linux-` 前缀。旧写法 `-b<构建号>[-linux-arm64]` **作废**。
 
 测试服和正式服是同一套 8.5 应用，只差架构。正式的基础镜像 `php-runtime:8.5-fpm-arm64` 由 `phpVersion` 和 `prodImagePlatform` 推出，不用另写。
 

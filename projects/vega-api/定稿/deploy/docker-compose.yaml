@@ -1,0 +1,47 @@
+# 跟代码走。应用镜像必须由流水线注入 __IMAGE__（<sha7>-<arch>），禁止 :latest。
+# 端口/gateway 占位符仍由流水线注入（与现网 deploy 兼容）；额外环境差写 override。
+services:
+  app:
+    image: __IMAGE__
+    container_name: vega-api
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "__PUBLISH_PORT__:8080"
+    environment:
+      TZ: Asia/Shanghai
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      NO_PROXY: "localhost,127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.moyoung.com,.volces.com,host.docker.internal"
+      no_proxy: "localhost,127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.moyoung.com,.volces.com,host.docker.internal"
+    extra_hosts:
+      - "host.docker.internal:__HOST_GATEWAY__"
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+
+  cleaner:
+    image: __IMAGE__
+    container_name: vega-api-cleaner
+    restart: unless-stopped
+    env_file: .env
+    entrypoint: ["/app/loop", "3600", "/app/watch-face-feedback-cleaner"]
+    environment:
+      TZ: Asia/Shanghai
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      NO_PROXY: "localhost,127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.moyoung.com,.volces.com,host.docker.internal"
+      no_proxy: "localhost,127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.moyoung.com,.volces.com,host.docker.internal"
+    extra_hosts:
+      - "host.docker.internal:__HOST_GATEWAY__"
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"

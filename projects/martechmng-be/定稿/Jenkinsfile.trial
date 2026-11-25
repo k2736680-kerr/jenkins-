@@ -1,0 +1,68 @@
+// 并行试跑专用 Job（不要接 webhook）。验证 go-image + 仓内 Dockerfile/compose。
+// 部署到 /data/stacks/martechmng-be-trial:19082，不动现网 8082。
+@Library('jenkins-library@go-image') _
+
+properties([parameters(goParams(testBranch: 'chore/go-image-migrate', prodBranch: 'master'))])
+
+goCdPipeline(
+    // 必须与现网 projectName 不同：deploy.sh 用它做 compose --project-name，同名会拆掉 8082 现网栈
+    projectName       : 'martechmng-be-trial',
+    repo              : 'https://github.com/Ad-Quanta/martechmng-be.git',
+    credentialsId     : 'github-token',
+    testBranch        : 'chore/go-image-migrate',
+    prodBranch        : 'master',
+    requireAiReview   : false,
+
+    // CI 需要 git/make；golang alpine 裸镜像没有。用已有 go-build:1.26-r2（go1.26.11，满足 go 1.26.10）
+    image             : 'moyoung-cn-guangzhou.cr.volces.com/service/go-build:1.26-r2',
+    testCmd           : 'make test-ci',
+    checkMigrations   : false,
+    dingtalkCredential: 'dingtalk-webhook',
+    registryCredential: 'volcengine-registry',
+    env               : [ GOPROXY: 'https://goproxy.cn,direct',
+                          SERVICES_COVER_MIN: '90', HANDLERS_COVER_MIN: '90', MIDDLEWARE_COVER_MIN: '90' ],
+
+    imageRepo         : 'moyoung-cn-guangzhou.cr.volces.com/ad_products/martechmng-be',
+    build             : [
+        dockerfile   : 'Dockerfile',
+        goBuildImage : 'moyoung-cn-guangzhou.cr.volces.com/service/golang:1.26.10-alpine',
+        runtimeImage : 'moyoung-cn-guangzhou.cr.volces.com/service/go-runtime:alpine3.20-r4-{arch}',
+    ],
+
+    test              : [
+        target: 'test-155-trial', host: '10.0.30.155', sshUser: 'hadoop',
+        sshCredential: 'martech-test-ssh',
+        publishPort: '19082', platform: 'linux/amd64',
+        stackDir: '/data/stacks/martechmng-be-trial',
+        // 绝对路径；库里 {stackDir} 展开已补丁，这里仍写死避免旧 revision
+        envFile: '/data/stacks/martechmng-be-trial/otel.env',
+        mounts: [
+            [src: '/home/hadoop/Projects/martechmng-be/config.yaml',       dst: '/app/config.yaml',       mode: 'ro'],
+            [src: '/home/hadoop/Projects/martechmng-be/pkg/storage/admob', dst: '/app/pkg/storage/admob', mode: 'rw'],
+        ],
+    ],
+    // 试跑不走正式；仍须写 prod 块满足模板
+    prod              : [
+        target: 'prod-tencent', host: '100.105.26.78', sshPort: '8722',
+        sshCredential: 'prod-ssh',
+        publishPort: '8082', platform: 'linux/amd64',
+        imageRepo: 'moyoung-ap-southeast-1.cr.volces.com/ad_products/martechmng-be',
+        envFile: '{stackDir}/otel.env',
+        mounts: [
+            [src: '{stackDir}/config.yaml', dst: '/app/config.yaml', mode: 'ro'],
+            [src: '{stackDir}/admob',       dst: '/app/pkg/storage/admob', mode: 'rw'],
+        ],
+    ],
+
+    deploy            : [
+        containerPort : '8082',
+        composeFile   : 'deploy/docker-compose.yaml',
+        healthWaitSec : 180,
+        logging       : [driver: 'json-file', options: ['max-size': '100m', 'max-file': '7']],
+        services      : [[
+            name: 'app',
+            container: 'martechmng-be-trial',
+            health: [type: 'http', path: '/', ok: [200, 401, 404]],
+        ]],
+    ],
+)

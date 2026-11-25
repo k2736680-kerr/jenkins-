@@ -1,0 +1,26 @@
+# 复制到目标机 /data/stacks/vega-api/docker-compose.override.yaml
+# 部署脚本建一次后不改本文件。端口 / gateway 按环境写在这里（§0.1）。
+#
+# --- 测试服 10.0.80.214 示例 ---
+# services:
+#   app:
+#     ports:
+#       - "8181:8080"
+#     extra_hosts:
+#       - "host.docker.internal:10.0.80.214"
+#     # volumes:
+#     #   - /data/stacks/vega-api/music163.pem:/app/secrets/music163.pem:ro
+#   cleaner:
+#     extra_hosts:
+#       - "host.docker.internal:10.0.80.214"
+#
+# --- 正式服 10.0.10.5 并行口示例 ---
+# services:
+#   app:
+#     ports:
+#       - "19999:8080"
+#     extra_hosts:
+#       - "host.docker.internal:<该机 gateway IP>"
+#   cleaner:
+#     extra_hosts:
+#       - "host.docker.internal:<该机 gateway IP>"

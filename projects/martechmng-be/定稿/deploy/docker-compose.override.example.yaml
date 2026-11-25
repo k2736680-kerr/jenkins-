@@ -1,0 +1,28 @@
+# 目标机：/data/stacks/martechmng-be/docker-compose.override.yaml
+# 部署永不改 override。按环境二选一拷贝后改路径。
+
+# --- 测试机 155（普通 Docker，挂 Projects 下的 config/admob）---
+# services:
+#   app:
+#     volumes:
+#       - /home/hadoop/Projects/martechmng-be/config.yaml:/app/config.yaml:ro
+#       - /home/hadoop/Projects/martechmng-be/pkg/storage/admob:/app/pkg/storage/admob:rw
+#     environment:
+#       OTEL_SERVICE_VERSION: test
+#       OTEL_EXPORTER_OTLP_ENDPOINT: http://host.docker.internal:4318
+#       OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=test
+
+# --- 正式机（新加坡腾讯云，host 网络）---
+# services:
+#   app:
+#     network_mode: host
+#     ports: []
+#     stop_grace_period: 60s
+#     volumes:
+#       - /data/stacks/martechmng-be/config.yaml:/app/config.yaml:ro
+#       - /data/stacks/martechmng-be/admob:/app/pkg/storage/admob:rw
+#     environment:
+#       OTEL_SERVICE_VERSION: prod
+#       OTEL_EXPORTER_OTLP_ENDPOINT: http://127.0.0.1:4318
+#       OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=prod
+#     extra_hosts: []

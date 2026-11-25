@@ -1,0 +1,11 @@
+.git
+.gitignore
+data/*.mmdb
+data/*.mmdb.version
+**/.env
+**/otel.env
+**/config.yaml
+**/docker-compose.override.yaml
+bin/
+tmp/
+*.md

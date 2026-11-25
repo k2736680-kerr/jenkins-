@@ -1,0 +1,46 @@
+@Library('jenkins-library@go-image') _   // 共享库合并进 master 后改回 @master
+
+properties([parameters(goParams(testBranch: 'test', prodBranch: 'main'))])
+
+goCdPipeline(
+    projectName         : 'vega-api',
+    repo                : 'git@github.com:mario-moyoung/vega-api.git',
+    credentialsId       : 'git-mario',
+    testBranch          : 'test',
+    prodBranch          : 'main',
+    requireAiReview     : false,
+
+    // CI 容器：可与 Dockerfile 编译版本分开；模块代理给测试用
+    image               : 'moyoung-cn-guangzhou.cr.volces.com/service/go-build:1.26-r2',
+    testCmd             : 'go mod verify && go vet ./... && go test -race -count=1 ./... && go build ./...',
+    checkMigrations     : false,
+    env                 : [ GOPROXY: 'https://goproxy.cn,direct' ],
+    dingtalkCredential  : 'dingtalk-webhook',
+    registryCredential  : 'volcengine-registry',
+
+    imageRepo           : 'moyoung-cn-guangzhou.cr.volces.com/service/vega-api',
+    build               : [
+        // 无 binaries → 整份 Dockerfile 多阶段；Go 版本看 Dockerfile ARG GO_IMAGE
+        dockerfile            : 'Dockerfile',
+        goImageFromDockerfile : true,  // 不传 GO_IMAGE，避免盖掉 Dockerfile
+        entry                 : 'vega-api',   // compare 从镜像拷 /app/vega-api
+    ],
+
+    test                : [ target: 'test-214', host: '10.0.80.214', sshCredential: 'vega-test-ssh',
+                            publishPort: '8181', platform: 'linux/amd64' ],
+    prod                : [ target: 'prod-5',  host: '10.0.10.5',  sshCredential: 'prod-deploy-ssh',
+                            publishPort: '19999', platform: 'linux/arm64' ],
+
+    deploy              : [
+        containerPort : '8080',
+        // __IMAGE__ 必须由流水线注入 <sha7>-<arch>；禁止 :latest
+        composeFile   : 'deploy/docker-compose.yaml',
+        services      : [
+            [ name: 'app',
+              health: [type: 'http', path: '/healthz', ok: [200]] ],
+            [ name: 'cleaner',
+              health: [type: 'running'] ],
+        ],
+        healthWaitSec : 120,
+    ],
+)
