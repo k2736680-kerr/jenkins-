@@ -9,7 +9,7 @@ Jenkins/CD **文档 + 方案 + 只读共享库快照**，不是在线上直接�
 ## 接手顺序（必须）
 
 1. `shared/docs/所有项目通用规则.md`
-2. `projects/vega-api/接入方案.md`（**先读 §0 实施现状**，再读方案正文；定稿在 `projects/vega-api/定稿/`）
+2. `projects/vega-api/接入方案.md`（**已上线手册**；定稿在 `projects/vega-api/定稿/`）
 3. `projects/vega-server/发布方案.md` §0 / §00（暂停中）
 4. `shared/docs/访问凭据与登录方式.md`（SSH/Jenkins API 方法，**不含明文**）
 5. `projects/martechmng-be/流水线说明.md`；**迁模板进度先读** `projects/martechmng-be/定稿/README.md`（参数见同目录 `Jenkinsfile.cd-snippet.groovy`；方案细节在 vega-api 接入方案 §5.9 / §5.10）

@@ -7,7 +7,7 @@
 | # | 文件 | 看什么 |
 |---|---|---|
 | 0 | `shared/docs/所有项目通用规则.md` | **所有项目都按这个做**（打包只在 worker、两条分支、两张镜像……） |
-| 0.5 | `projects/vega-api/接入方案.md` | **当前主项目**：最终方案 + **§0 实施现状**；定稿 `projects/vega-api/定稿/` |
+| 0.5 | `projects/vega-api/接入方案.md` | **vega-api 已上线手册**（怎么发 / 探活）；定稿 `projects/vega-api/定稿/` |
 | 1 | `projects/vega-server/发布方案.md` | **§0 现状、§00 已定的决定（不要再问用户）**；PHP 方案（暂停中） |
 | 2 | `shared/docs/访问凭据与登录方式.md` | 怎么登每台机器、Jenkins API 怎么调 |
 | 3 | `projects/vega-server/完整发布方案-对齐martech.md` | 所有项目通用的 test / main 双分支流程 |
