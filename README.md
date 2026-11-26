@@ -1,24 +1,25 @@
 # Jenkins 自动化 · 入口
 
-> 更新：2026-11-25。**只读这里列出的文件。** `_历史归档/` 里是过期内容，不要参考。
+> 更新：2026-11-26。**只读这里列出的文件。** `_历史归档/` 里是过期内容，不要参考。
 
 ## 接手先读（按顺序）
 
 | # | 文件 | 看什么 |
 |---|---|---|
 | 0 | `shared/docs/所有项目通用规则.md` | **所有项目都按这个做**（打包只在 worker、两条分支、两张镜像……） |
-| 0.5 | `projects/vega-api/接入方案.md` | **vega-api 已上线手册**（怎么发 / 探活）；定稿 `projects/vega-api/定稿/` |
+| 0.5 | `projects/vega-api/接入方案.md` | **vega-api 已上线可归档**（§0 结论 + 怎么发）；定稿 `projects/vega-api/定稿/` |
 | 1 | `projects/vega-server/发布方案.md` | **§0 现状、§00 已定的决定（不要再问用户）**；PHP 方案（暂停中） |
 | 2 | `shared/docs/访问凭据与登录方式.md` | 怎么登每台机器、Jenkins API 怎么调 |
 | 3 | `projects/vega-server/完整发布方案-对齐martech.md` | 所有项目通用的 test / main 双分支流程 |
-| 4 | `projects/martechmng-be/流水线说明.md` | Go 旧流水线对照；迁新模板前看 §6 / 接入方案 §5.9 |
+| 4 | `projects/martechmng-be/流水线说明.md` | Go 旧流水线对照；迁模板看 `定稿/README.md` |
 
 账号密码在 `secrets/`（git 忽略）。
 
 ## 当前状态（一句话）
 
-- **vega-api：现网 = 镜像内编译**（`goImageFromDockerfile`）。怎么发看 `projects/vega-api/接入方案.md`；定稿 `projects/vega-api/定稿/`。正式口 **`10.0.10.5:8090`**（已切流）；钉钉已开。
+- **vega-api：已归档可用**（镜像内编译；正式 **`10.0.10.5:8090`**；钉钉开）。手册 `projects/vega-api/接入方案.md`。自动触发仍欠仓库 webhook（见手册 §1）。
 - **vega-server：仍暂停中**（2026-11-21）。动 `10.0.10.5` 上非本方案容器前先问用户。
+- **下一常见焦点**：`martechmng-be` 迁新模板。
 
 ## 目录
 

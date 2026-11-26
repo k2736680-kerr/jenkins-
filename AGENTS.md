@@ -4,15 +4,16 @@
 
 ## 是什么
 
-Jenkins/CD **文档 + 方案 + 只读共享库快照**，不是在线上直接改 Jenkins 的代码仓。当前焦点：`vega-api` / `vega-server` Go 多架构镜像、`martechmng-be` 参照流水线。
+Jenkins/CD **文档 + 方案 + 只读共享库快照**，不是在线上直接改 Jenkins 的代码仓。  
+**vega-api 已上线可归档**；下一焦点常见为 `martechmng-be` 迁模板 / `vega-server`（仍暂停）。
 
 ## 接手顺序（必须）
 
 1. `shared/docs/所有项目通用规则.md`
-2. `projects/vega-api/接入方案.md`（**已上线手册**；定稿在 `projects/vega-api/定稿/`）
+2. `projects/vega-api/接入方案.md`（**已上线手册 · §0 归档结论**；定稿 `projects/vega-api/定稿/`）
 3. `projects/vega-server/发布方案.md` §0 / §00（暂停中）
 4. `shared/docs/访问凭据与登录方式.md`（SSH/Jenkins API 方法，**不含明文**）
-5. `projects/martechmng-be/流水线说明.md`；**迁模板进度先读** `projects/martechmng-be/定稿/README.md`（参数见同目录 `Jenkinsfile.cd-snippet.groovy`；方案细节在 vega-api 接入方案 §5.9 / §5.10）
+5. `projects/martechmng-be/流水线说明.md`；迁模板进度 `projects/martechmng-be/定稿/README.md`（参数见同目录 `Jenkinsfile.cd-snippet.groovy`）
 
 **不要**把 `_历史归档/` 当真相；过期 IP 可能只留在归档里。  
 **线上共享库真相**在 155：`/data/volumes/jenkins/jenkins-library-mirror` 分支 **`go-image`**（本仓 `shared/jenkins-library/` 可能滞后，勿当最新）。
@@ -42,7 +43,7 @@ secrets/           # gitignore：servers.env、jenkins.env 等
 - **禁止**未经书面方案与用户确认：改 Jenkins 权限、新建 Job、执行全量上线。
 - **禁止**在 AGENTS/README/提交里写明文密码、token、webhook。
 - 凭据只引用文件名：`secrets/servers.env`、`secrets/jenkins.env`；SSH 钥在 `~/AutoTestTools/Secrets/Ssh/`（本机，不进 git）。
-- vega-api 已按 **镜像内编译**固定（`go-image` + `goImageFromDockerfile`；流量已切 Docker **`:8090`**，钉钉已开）；`BRANCH=test` / `main`→点「发布正式服」。升 Go：改业务仓 Dockerfile `ARG GO_IMAGE`（对齐 `go.mod`）后推分支即可。**不要**再本地 load 镜像绕过仓库；正式 `publishPort` 为 **`8090`**（勿再写回并行口 `19999`）。
+- vega-api：**已归档可用**。镜像内编译；正式 **`10.0.10.5:8090`**；`#47` 等已验收；钉钉开。升 Go 改 Dockerfile `ARG GO_IMAGE`。自动触发需仓上配 webhook（见接入方案 §1）；未配则手工构建。**不要**本地 load 绕过仓库；`publishPort` 勿写回 `19999`。
 - vega-server **暂停中**时只更新文档/准备；动 `10.0.10.5` 上非 vega-api 容器前先问用户。
 
 ## Mac 注意
