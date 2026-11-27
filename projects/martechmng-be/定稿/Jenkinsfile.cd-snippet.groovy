@@ -1,7 +1,8 @@
-// 迁模板后：CD 段改成这样（运维 ACTION / webhook 解析保留现有 Jenkinsfile，只换 goCdPipeline 参数）。
-// @Library 先用 go-image；两个项目都稳定后再改回 master（接入方案 §5.10）。
+// CD 段参数（运维 ACTION / webhook 解析在现网 Jenkinsfile，只换 goCdPipeline 参数）。
+// 现网：@Library('jenkins-library@master')
+// 对齐 vega-api：goImageFromDockerfile + 仓内 Dockerfile/compose。
 
-@Library('jenkins-library@go-image') _
+@Library('jenkins-library@master') _
 
 // ... 现有 ACTION 分支、releaserSubmitters、配置发布等保持不动 ...
 // ACTION=流水线 时调用：
@@ -11,25 +12,28 @@ goCdPipeline(
     repo              : 'https://github.com/Ad-Quanta/martechmng-be.git',
     credentialsId     : 'github-token',
     branch            : cdBranch,
-    // CI 用 go-build（含 git/make）；多阶段构建仍用 golang:1.26.10-alpine 作 GO_IMAGE
+    testBranch        : 'test',
+    prodBranch        : 'master',
+    deployLabel       : 'test-host',  // 155；build worker 不通正式 Tailscale:8722
     image             : 'moyoung-cn-guangzhou.cr.volces.com/service/go-build:1.26-r2',
     testCmd           : 'make test-ci',
     checkMigrations   : true,
     dingtalkCredential: 'dingtalk-webhook',
     registryCredential: 'volcengine-registry',
-    testBranch        : 'test',
-    prodBranch        : 'master',
-    requireAiReview   : true,
-    env               : [ GOPROXY: 'https://goproxy.cn,direct',
-                          SERVICES_COVER_MIN: '90', HANDLERS_COVER_MIN: '90', MIDDLEWARE_COVER_MIN: '90' ],
+    requireAiReview   : false,  // hook 仍看 bot；CD 内不再卡 AI
+    env               : [
+        GOPROXY              : 'https://goproxy.cn,direct',
+        SERVICES_COVER_MIN   : '90',
+        HANDLERS_COVER_MIN   : '90',
+        MIDDLEWARE_COVER_MIN : '90',
+    ],
 
-    // 测试机在国内 → 广州；正式机在新加坡 ap-singapore → 新加坡仓（见定稿 README）
     imageRepo         : 'moyoung-cn-guangzhou.cr.volces.com/ad_products/martechmng-be',
     build             : [
-        dockerfile   : 'Dockerfile',
-        // 多阶段：不写 binaries；GO_IMAGE / RUNTIME_IMAGE 传给仓内 Dockerfile
-        goBuildImage : 'moyoung-cn-guangzhou.cr.volces.com/service/golang:1.26.10-alpine',
-        runtimeImage : 'moyoung-cn-guangzhou.cr.volces.com/service/go-runtime:alpine3.20-r4-{arch}',
+        dockerfile            : 'Dockerfile',
+        goImageFromDockerfile : true,
+        runtimeImage          : 'moyoung-cn-guangzhou.cr.volces.com/service/go-runtime:alpine3.20-r4-{arch}',
+        entry                 : 'server',
     ],
 
     test              : [
@@ -37,7 +41,6 @@ goCdPipeline(
         sshCredential: 'martech-test-ssh',
         publishPort: '8082', platform: 'linux/amd64',
         envFile: '/data/stacks/martechmng-be/otel.env',
-        // mounts 仅用于 requireFiles 检查；真实挂载在目标机 override
         mounts: [
             [src: '/home/hadoop/Projects/martechmng-be/config.yaml',       dst: '/app/config.yaml',       mode: 'ro'],
             [src: '/home/hadoop/Projects/martechmng-be/pkg/storage/admob', dst: '/app/pkg/storage/admob', mode: 'rw'],
@@ -46,7 +49,8 @@ goCdPipeline(
     prod              : [
         target: 'prod-tencent', host: '100.105.26.78', sshPort: '8722',
         sshCredential: 'prod-ssh',
-        publishPort: '8082', platform: 'linux/amd64',
+        // 正式 host 网络；探活 = 正式 config server.port（现网 2053）
+        publishPort: '2053', platform: 'linux/amd64',
         imageRepo: 'moyoung-ap-southeast-1.cr.volces.com/ad_products/martechmng-be',
         envFile: '/data/stacks/martechmng-be/otel.env',
         mounts: [
@@ -58,7 +62,7 @@ goCdPipeline(
                 name: 'app',
                 ports: [],
                 compose: [network_mode: 'host', stop_grace_period: '60s'],
-                health: [type: 'http', port: '8082', path: '/', ok: [200, 401, 404]],
+                health: [type: 'http', port: '2053', path: '/', ok: [200, 401, 404]],
             ]],
         ],
     ],
@@ -74,5 +78,9 @@ goCdPipeline(
         ]],
     ],
 
-    apiDocs           : [cmd: 'swag init', pushBranch: 'test', commitMessage: 'update swagger'],
+    apiDocs           : [
+        cmd           : 'go install github.com/swaggo/swag/cmd/swag@v1.16.6 && swag init -g cmd/server/main.go -o docs/api --parseDependency --parseInternal',
+        pushBranch    : 'test',
+        commitMessage : 'chore: update swagger docs',
+    ],
 )

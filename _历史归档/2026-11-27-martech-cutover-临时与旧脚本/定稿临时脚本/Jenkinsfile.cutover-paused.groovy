@@ -368,30 +368,38 @@ if (action in ['服务重启', '健康检查', '配置']) {
     return
 }
 
-// —— 代码 CD（go-image 模板；运维 ACTION 仍走上方 jenkins-ops）——
+// —— 代码 CD（对齐 vega-api：go-image + 仓内 Dockerfile/compose；运维 ACTION 仍走上方 jenkins-ops）——
 goCdPipeline(
     projectName       : 'martechmng-be',
     repo              : 'https://github.com/Ad-Quanta/martechmng-be.git',
     credentialsId     : 'github-token',
     branch            : cdBranch,
+    testBranch        : 'test',
+    prodBranch        : 'master',
+    // 正式机走 Tailscale；build worker 不通 8722。部署统一在 155 test-host。
+    deployLabel       : 'test-host',
+    // CI 容器（含 git/make）；多阶段 Go 版本看 Dockerfile ARG，不由流水线盖掉
     image             : 'moyoung-cn-guangzhou.cr.volces.com/service/go-build:1.26-r2',
     testCmd           : 'make test-ci',
     checkMigrations   : true,
     dingtalkCredential: 'dingtalk-webhook',
     registryCredential: 'volcengine-registry',
-    apifoxCredential  : 'apifox-token',
-    testBranch        : 'test',
-    prodBranch        : 'master',
-    // 首次切换用 false，避免合入 Dockerfile 的提交没有 bot 评论被拦；稳定后改回 true
+    // 首次切流用 false，稳定后改回 true（仓已装 adquanta-auto-ci[bot]）
     requireAiReview   : false,
-    env               : [ GOPROXY: 'https://goproxy.cn,direct',
-                          SERVICES_COVER_MIN: '90', HANDLERS_COVER_MIN: '90', MIDDLEWARE_COVER_MIN: '90' ],
+    env               : [
+        GOPROXY              : 'https://goproxy.cn,direct',
+        SERVICES_COVER_MIN   : '90',
+        HANDLERS_COVER_MIN   : '90',
+        MIDDLEWARE_COVER_MIN : '90',
+    ],
 
+    // 测试机国内 → 广州；正式机新加坡 → 新加坡仓（同 tag 推两仓）
     imageRepo         : 'moyoung-cn-guangzhou.cr.volces.com/ad_products/martechmng-be',
     build             : [
-        dockerfile   : 'Dockerfile',
-        goBuildImage : 'moyoung-cn-guangzhou.cr.volces.com/service/golang:1.26.10-alpine',
-        runtimeImage : 'moyoung-cn-guangzhou.cr.volces.com/service/go-runtime:alpine3.20-r4-{arch}',
+        dockerfile            : 'Dockerfile',
+        goImageFromDockerfile : true,  // 不传 GO_IMAGE，用 Dockerfile 默认（对齐 vega-api）
+        runtimeImage          : 'moyoung-cn-guangzhou.cr.volces.com/service/go-runtime:alpine3.20-r4-{arch}',
+        entry                 : 'server',  // compare 从镜像拷 /app/server
     ],
 
     test              : [
@@ -407,7 +415,8 @@ goCdPipeline(
     prod              : [
         target: 'prod-tencent', host: '100.105.26.78', sshPort: '8722',
         sshCredential: 'prod-ssh',
-        publishPort: '8082', platform: 'linux/amd64',
+        // 正式 host 网络；探活 = 正式 config server.port（现网 2053）
+        publishPort: '2053', platform: 'linux/amd64',
         imageRepo: 'moyoung-ap-southeast-1.cr.volces.com/ad_products/martechmng-be',
         envFile: '/data/stacks/martechmng-be/otel.env',
         mounts: [
@@ -419,12 +428,13 @@ goCdPipeline(
                 name: 'app',
                 ports: [],
                 compose: [network_mode: 'host', stop_grace_period: '60s'],
-                health: [type: 'http', port: '8082', path: '/', ok: [200, 401, 404]],
+                health: [type: 'http', port: '2053', path: '/', ok: [200, 401, 404]],
             ]],
         ],
     ],
 
     deploy            : [
+        // config.yaml server.port=8082；compose 映射 __PUBLISH_PORT__:8082
         containerPort : '8082',
         composeFile   : 'deploy/docker-compose.yaml',
         healthWaitSec : 180,
@@ -435,6 +445,11 @@ goCdPipeline(
         ]],
     ],
 
-    apiDocs           : [cmd: 'swag init', pushBranch: 'test', commitMessage: 'update swagger'],
+    // go-build 无预装 swag；不写 apifoxProject（空 apifoxBranch + set -u 会炸，见 #157）
+    apiDocs           : [
+        cmd           : 'go install github.com/swaggo/swag/cmd/swag@v1.16.6 && swag init -g cmd/server/main.go -o docs/api --parseDependency --parseInternal',
+        pushBranch    : 'test',
+        commitMessage : 'chore: update swagger docs',
+    ],
 )
 

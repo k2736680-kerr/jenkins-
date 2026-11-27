@@ -1,4 +1,5 @@
 ﻿155 mirror 只读快照。不要在这里改。
 来源：/data/volumes/jenkins/jenkins-library-mirror
-提交：c7d27f5 2026-11-20 05:23:10 +0800 r18r: force library entrypoint and exec it with bash
-拉取时间：2026-11-21 14:57
+线上 tip（2026-11-27）：ff7c355 chore: unmute DingTalk after martech/vega go-image cutover
+分支：master 与 go-image 同 tip（go-image 已 fast-forward 合入 master；回退标签 pre-go-image）
+本目录文件树可能仍滞后于 tip；以 155 mirror 为准。

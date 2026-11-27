@@ -1,5 +1,6 @@
 # 目标机：/data/stacks/martechmng-be/docker-compose.override.yaml
 # 部署永不改 override。按环境二选一拷贝后改路径。
+# 对齐 vega-api：override **不要写 ports**（会与主 compose 叠绑定抢口）。
 
 # --- 测试机 155（普通 Docker，挂 Projects 下的 config/admob）---
 # services:

@@ -40,8 +40,13 @@ RUN apk add --no-cache curl
 ENV TZ=Asia/Shanghai
 WORKDIR /app
 
+# Bake repo static/ + data/（push-content）。宿主机只挂 config.yaml + admob。
+# data/*.mmdb 被 gitignore；缺省时 geoip.auto_update 启动下载。
 COPY --from=builder /app/server .
-RUN mkdir -p /app/static /app/data /app/logs
+COPY --from=builder /app/static ./static
+COPY --from=builder /app/data ./data
+RUN mkdir -p /app/logs
 
+# 进程听 config server.port（默认 8082）；EXPOSE 不改绑定
 EXPOSE 8082
 CMD ["./server"]

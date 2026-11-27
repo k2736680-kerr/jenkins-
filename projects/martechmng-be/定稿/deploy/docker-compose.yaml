@@ -13,6 +13,7 @@ services:
     restart: unless-stopped
     env_file:
       - otel.env
+    # config.yaml server.port=8082（不是 8080）
     ports:
       - "__PUBLISH_PORT__:8082"
     environment:
