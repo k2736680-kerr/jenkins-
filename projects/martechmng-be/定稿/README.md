@@ -10,7 +10,7 @@
 | 验收 | `#165` SUCCESS（`ab3e45d`） |
 | 测服 | `10.0.30.155:8082` |
 | 正式 | `100.105.26.78:2053`（host 网络） |
-| 部署节点 | `deployLabel: test-host` |
+| 部署节点 | `deployLabel: build`（build 机可 SSH 正式 Tailscale；`test-host`/`155` 只给运维 ACTION） |
 | 钉钉 | 已开 |
 | 共享库 | `go-image` 已合入 `master`（tip 含 unmute） |
 

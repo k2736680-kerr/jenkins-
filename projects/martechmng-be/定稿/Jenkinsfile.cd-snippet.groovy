@@ -14,7 +14,9 @@ goCdPipeline(
     branch            : cdBranch,
     testBranch        : 'test',
     prodBranch        : 'master',
-    deployLabel       : 'test-host',  // 155；build worker 不通正式 Tailscale:8722
+    // 2026-11-27 实测：build worker 已能 SSH 正式 Tailscale 100.105.26.78:8722，CD 不必绑 155。
+    // 运维 ACTION（重启/配发）仍 node("test-host") → 节点显示名「155」。
+    deployLabel       : 'build',
     image             : 'moyoung-cn-guangzhou.cr.volces.com/service/go-build:1.26-r2',
     testCmd           : 'make test-ci',
     checkMigrations   : true,
