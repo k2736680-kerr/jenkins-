@@ -1,5 +1,6 @@
 ﻿155 mirror 只读快照。不要在这里改。
 来源：/data/volumes/jenkins/jenkins-library-mirror
-线上 tip（2026-11-27）：ff7c355 chore: unmute DingTalk after martech/vega go-image cutover
-分支：master 与 go-image 同 tip（go-image 已 fast-forward 合入 master；回退标签 pre-go-image）
+线上 tip（2026-11-27）：753e73a fix(dingtalk): spell out branch→env in CD card title and body
+分支：master 与 go-image 同 tip（go-image 已合入 master；回退标签 pre-go-image）
+钉钉卡片：标题/正文带【分支 → 环境】与「轨道」行（test→测 / master→测待正式 / master→正式）
 本目录文件树可能仍滞后于 tip；以 155 mirror 为准。
