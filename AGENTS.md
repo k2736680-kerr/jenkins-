@@ -44,7 +44,7 @@ secrets/           # gitignore：servers.env、jenkins.env 等
 - **禁止**在 AGENTS/README/提交里写明文密码、token、webhook。
 - 凭据只引用文件名：`secrets/servers.env`、`secrets/jenkins.env`；SSH 钥在 `~/AutoTestTools/Secrets/Ssh/`（本机，不进 git）。
 - vega-api：**已归档可用**。镜像内编译；正式 **`10.0.10.5:8090`**；钉钉开。升 Go 改 Dockerfile `ARG GO_IMAGE`。自动触发需仓上配 webhook（见接入方案 §1）；未配则手工构建。**不要**本地 load 绕过仓库；`publishPort` 勿写回 `19999`。
-- martechmng-be：**已切流可用**。正式 **`100.105.26.78:2053`**；`deployLabel: test-host`；钉钉开；Job `@master`。**不要**代点「发布正式服」。
+- martechmng-be：**已切流可用**。正式 **`100.105.26.78:2053`**；CD `deployLabel: build`（build 可 SSH Tailscale）；节点 **155**（原 worker-06，label `test-host`）只给运维 ACTION；钉钉开；Job `@master`。**不要**代点「发布正式服」。
 - vega-server **暂停中**时只更新文档/准备；动 `10.0.10.5` 上非 vega-api 容器前先问用户。
 
 ## Mac 注意

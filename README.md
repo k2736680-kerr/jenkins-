@@ -18,9 +18,10 @@
 ## 当前状态（一句话）
 
 - **vega-api：已归档可用**（镜像内编译；正式 **`10.0.10.5:8090`**；钉钉开；Job `@master`）。手册 `projects/vega-api/接入方案.md`。自动触发仍欠仓库 webhook（见手册 §1）。
-- **martechmng-be：已切流可用**（正式 Tailscale **`100.105.26.78:2053`**；钉钉开；Job `@master`；`#165` 验收）。手册 `projects/martechmng-be/接入方案.md`。
+- **martechmng-be：已切流可用**（正式 Tailscale **`100.105.26.78:2053`**；CD 走 `build`；钉钉开；Job `@master`；`#165` 验收）。手册 `projects/martechmng-be/接入方案.md`。
+- **节点**：**155** = 原 worker-06（`test-host`，运维用）；worker-04 旧跳板闲置；build = 01/02/03/05。
 - **vega-server：仍暂停中**（2026-11-21）。动 `10.0.10.5` 上非本方案容器前先问用户。
-- **共享库**：155 mirror 的 `go-image` 已合入 `master`（钉钉 unmute）；cron 推 GitHub `master`。
+- **共享库**：155 mirror 的 `go-image` 已合入 `master`；cron 推 GitHub `master`。
 
 ## 目录
 
