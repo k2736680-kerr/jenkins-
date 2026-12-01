@@ -1,4 +1,4 @@
-@Library('jenkins-library@v4') _
+@Library('jenkins-library@master') _
 
 // martechmng-be：一个 Job，两类入口
 // 1) ACTION=流水线（默认，含 webhook）→ goCdPipeline 三步 CD

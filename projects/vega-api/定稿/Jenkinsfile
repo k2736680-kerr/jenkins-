@@ -1,4 +1,4 @@
-@Library('jenkins-library@v4') _
+@Library('jenkins-library@master') _
 
 properties([parameters(goParams(testBranch: 'test', prodBranch: 'main'))])
 
