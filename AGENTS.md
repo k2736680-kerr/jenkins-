@@ -5,18 +5,18 @@
 ## 是什么
 
 Jenkins/CD **文档 + 方案 + 只读共享库快照**，不是在线上直接改 Jenkins 的代码仓。  
-**vega-api、martechmng-be 均已切流可归档**；`vega-server` 仍暂停。
+2026-12-01 晚：vega-api、martechmng-be、vega-server、fusionhub、deneb 新模板测试 + 正式都已跑通；phact 测试通过、正式待 Codeup 合并；pollux / proxima / sirius-* / alphecca-grpc 未接（见 `shared/docs/代码仓库清单.md`）。
 
 ## 接手顺序（必须）
 
 1. `shared/docs/所有项目通用规则.md`
 2. `projects/vega-api/接入方案.md`（**已上线手册 · §0 归档结论**；定稿 `projects/vega-api/定稿/`）
 3. `projects/martechmng-be/接入方案.md`（**已切流手册 · §0**；定稿 `projects/martechmng-be/定稿/`）
-4. `projects/vega-server/发布方案.md` §0 / §00（暂停中）
+4. `shared/docs/新项目接入清单.md`（新项目 / 迁新模板的唯一步骤，2026-12-01 重写）
 5. `shared/docs/访问凭据与登录方式.md`（SSH/Jenkins API 方法，**不含明文**）
 
 **不要**把 `_历史归档/` 当真相；过期 IP 可能只留在归档里。  
-**线上共享库真相**在 155：`/data/volumes/jenkins/jenkins-library-mirror` 分支 **`master`**（2026-12-01 tip `e61d1b9` = 标签 `v4`（compose 按业务仓原样部署）；**所有 Job 统一用 `@master`**（`v4` 等标签会被人移动，只作回退参考）；本仓 `shared/jenkins-library/` 可能滞后，勿当最新）。
+**线上共享库真相**在 155：`/data/volumes/jenkins/jenkins-library-mirror` 分支 **`master`**（2026-12-01 晚 tip `a04add5`；vega-server 用 `@v5`，其余 Job 用 `@master`，版本规则待与 Frank 定；标签会被人移动，只作回退参考；本仓 `shared/jenkins-library/` 可能滞后，勿当最新）。
 
 ## 目录
 
@@ -45,11 +45,12 @@ secrets/           # gitignore：servers.env、jenkins.env 等
 - 凭据只引用文件名：`secrets/servers.env`、`secrets/jenkins.env`；SSH 钥在 `~/AutoTestTools/Secrets/Ssh/`（本机，不进 git）。
 - vega-api：**已归档可用**。镜像内编译；compose 在业务仓 `docker/`，容器 `vega-api-app` / `vega-api-cleaner`；正式 **`10.0.10.5:8090`**（系统 Docker，非 rootless）；`testConfirm: false`（test 自动部署测服）；钉钉开。升 Go 改 Dockerfile `ARG GO_IMAGE`。自动触发需仓上配 webhook（见接入方案 §1）；未配则手工构建。**不要**本地 load 绕过仓库；`publishPort` 勿写回 `19999`。
 - martechmng-be：**已切流可用**。正式 **`100.105.26.78:2053`**；CD `deployLabel: test-host`（**只有 155 通 Tailscale 正式机**，worker-02~05 超时；线上 Job 2026-12-01 核验仍是 `test-host`）；155 只做部署 SSH 和运维 ACTION，不打包；钉钉开；Job `@master`。**不要**代点「发布正式服」。
-- vega-server **暂停中**时只更新文档/准备；动 `10.0.10.5` 上非 vega-api 容器前先问用户。
+- vega-server：Frank 维护（`@v5`，正式 18001 + 备用 mini 60001）。动 `10.0.10.5` 上别的项目容器前先问用户。
+- PHP 新模板：业务仓 `Dockerfile`（TARGETARCH）+ `docker/`（compose、health.txt、4 份 conf）；CI 默认 `php-ci:composer2-r1-amd64`。新建 Job 须用户同意。
 
 ## Mac 注意
 
-- 文档编辑与 `ssh jenkins-155` 在 Mac 同样可用；路径写 `~/AutoTestTools/Projects/jenkins自动化`。
+- 本机没有 `jenkins-155` 别名：`ssh -i ~/AutoTestTools/Secrets/Ssh/id_ed25519_jenkins155 hadoop@10.0.30.155`；用 `git-mario` 拉仓库要 `-F /dev/null`；路径写 `~/AutoTestTools/Projects/jenkins自动化`。
 - Windows 专属：部分 `probe` 脚本路径；优先读 `shared/docs` 里的 bash 版说明。
 
 ## 先读
