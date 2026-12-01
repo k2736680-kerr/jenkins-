@@ -14,14 +14,13 @@
 #     extra_hosts:
 #       - "host.docker.internal:10.0.80.214"
 #
-# --- 正式服 10.0.10.5 ---
-# 端口由流水线写入基础 compose（现网 8090:8080），override **不要**再写 ports。
+# --- 正式服 10.0.10.5 并行口示例 ---
 # services:
 #   app:
-#     user: "0:0"
+#     ports:
+#       - "19999:8080"
 #     extra_hosts:
-#       - "host.docker.internal:10.0.10.5"
+#       - "host.docker.internal:<该机 gateway IP>"
 #   cleaner:
-#     user: "0:0"
 #     extra_hosts:
-#       - "host.docker.internal:10.0.10.5"
+#       - "host.docker.internal:<该机 gateway IP>"

@@ -22,9 +22,11 @@ COPY . .
 
 ARG TARGETARCH
 ARG GOARCH=${TARGETARCH}
-RUN go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/vega-api ./cmd/server \
- && go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/watch-face-feedback-cleaner ./cmd/watch-face-feedback-cleaner \
- && go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/loop ./cmd/loop
+ARG REVISION=unknown
+RUN LDFLAGS="-s -w -X github.com/moyoung/api-go/internal/version.Revision=${REVISION}" \
+ && go build -trimpath -buildvcs=false -ldflags="$LDFLAGS" -o /out/vega-api ./cmd/server \
+ && go build -trimpath -buildvcs=false -ldflags="$LDFLAGS" -o /out/watch-face-feedback-cleaner ./cmd/watch-face-feedback-cleaner \
+ && go build -trimpath -buildvcs=false -ldflags="$LDFLAGS" -o /out/loop ./cmd/loop
 
 FROM ${RUNTIME_IMAGE}
 
@@ -35,6 +37,5 @@ WORKDIR /app
 COPY --from=builder /out/vega-api /app/vega-api
 COPY --from=builder /out/watch-face-feedback-cleaner /app/watch-face-feedback-cleaner
 COPY --from=builder /out/loop /app/loop
-RUN ln -sf /app/vega-api /app/entrypoint
 
-ENTRYPOINT ["/app/entrypoint"]
+ENTRYPOINT ["/app/vega-api"]

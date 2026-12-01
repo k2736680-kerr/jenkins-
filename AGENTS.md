@@ -16,7 +16,7 @@ Jenkins/CD **文档 + 方案 + 只读共享库快照**，不是在线上直接�
 5. `shared/docs/访问凭据与登录方式.md`（SSH/Jenkins API 方法，**不含明文**）
 
 **不要**把 `_历史归档/` 当真相；过期 IP 可能只留在归档里。  
-**线上共享库真相**在 155：`/data/volumes/jenkins/jenkins-library-mirror` 分支 **`master`**（与 `go-image` 同 tip；本仓 `shared/jenkins-library/` 可能滞后，勿当最新）。
+**线上共享库真相**在 155：`/data/volumes/jenkins/jenkins-library-mirror` 分支 **`master`**（2026-12-01 tip `9da5a35` = 标签 `v1`；vega-api 用 `@v1`，其余 Job 用 `@master`；本仓 `shared/jenkins-library/` 可能滞后，勿当最新）。
 
 ## 目录
 
@@ -43,8 +43,8 @@ secrets/           # gitignore：servers.env、jenkins.env 等
 - **禁止**未经书面方案与用户确认：改 Jenkins 权限、新建 Job、执行全量上线。
 - **禁止**在 AGENTS/README/提交里写明文密码、token、webhook。
 - 凭据只引用文件名：`secrets/servers.env`、`secrets/jenkins.env`；SSH 钥在 `~/AutoTestTools/Secrets/Ssh/`（本机，不进 git）。
-- vega-api：**已归档可用**。镜像内编译；正式 **`10.0.10.5:8090`**；钉钉开。升 Go 改 Dockerfile `ARG GO_IMAGE`。自动触发需仓上配 webhook（见接入方案 §1）；未配则手工构建。**不要**本地 load 绕过仓库；`publishPort` 勿写回 `19999`。
-- martechmng-be：**已切流可用**。正式 **`100.105.26.78:2053`**；CD `deployLabel: build`（build 可 SSH Tailscale）；节点 **155**（原 worker-06，label `test-host`）只给运维 ACTION；钉钉开；Job `@master`。**不要**代点「发布正式服」。
+- vega-api：**已归档可用**。镜像内编译；compose 在业务仓 `docker/`，容器 `vega-api-app` / `vega-api-cleaner`；正式 **`10.0.10.5:8090`**（系统 Docker，非 rootless）；`testConfirm: false`（test 自动部署测服）；钉钉开。升 Go 改 Dockerfile `ARG GO_IMAGE`。自动触发需仓上配 webhook（见接入方案 §1）；未配则手工构建。**不要**本地 load 绕过仓库；`publishPort` 勿写回 `19999`。
+- martechmng-be：**已切流可用**。正式 **`100.105.26.78:2053`**；CD `deployLabel: test-host`（**只有 155 通 Tailscale 正式机**，worker-02~05 超时；线上 Job 2026-12-01 核验仍是 `test-host`）；155 只做部署 SSH 和运维 ACTION，不打包；钉钉开；Job `@master`。**不要**代点「发布正式服」。
 - vega-server **暂停中**时只更新文档/准备；动 `10.0.10.5` 上非 vega-api 容器前先问用户。
 
 ## Mac 注意

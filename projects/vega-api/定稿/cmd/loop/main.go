@@ -5,23 +5,27 @@
 package main
 
 import (
-	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"os/signal"
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/moyoung/api-go/internal/log"
 )
 
 func main() {
+	log.Setup("vega-api-cleaner")
+
 	if len(os.Args) < 3 {
-		fmt.Fprintln(os.Stderr, "usage: loop <seconds> <command> [args...]")
+		slog.Error("usage: loop <seconds> <command> [args...]")
 		os.Exit(2)
 	}
 	sec, err := strconv.Atoi(os.Args[1])
 	if err != nil || sec <= 0 {
-		fmt.Fprintln(os.Stderr, "loop: interval must be a positive number of seconds")
+		slog.Error("interval must be a positive number of seconds")
 		os.Exit(2)
 	}
 	interval := time.Duration(sec) * time.Second
@@ -35,7 +39,7 @@ func main() {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		if err := cmd.Start(); err != nil {
-			fmt.Fprintf(os.Stderr, "loop: start failed: %v\n", err)
+			slog.Error("start failed", "err", err)
 		} else if !waitChild(cmd, interval, sigs) {
 			return
 		}
@@ -54,13 +58,13 @@ func waitChild(cmd *exec.Cmd, limit time.Duration, sigs <-chan os.Signal) bool {
 	select {
 	case err := <-done:
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "loop: command failed: %v\n", err)
+			slog.Error("command failed", "err", err)
 		} else {
-			fmt.Fprintln(os.Stderr, "loop: command ok")
+			slog.Info("command ok")
 		}
 		return true
 	case <-timer.C:
-		fmt.Fprintf(os.Stderr, "loop: command exceeded %s, stopping it\n", limit)
+		slog.Error("command exceeded interval, stopping it", "limit", limit.String())
 		_ = cmd.Process.Signal(syscall.SIGTERM)
 		select {
 		case <-done:
@@ -70,7 +74,7 @@ func waitChild(cmd *exec.Cmd, limit time.Duration, sigs <-chan os.Signal) bool {
 		}
 		return true
 	case sig := <-sigs:
-		fmt.Fprintf(os.Stderr, "loop: signal %s, stopping child\n", sig)
+		slog.Info("signal, stopping child", "signal", sig.String())
 		_ = cmd.Process.Signal(sig)
 		<-done
 		return false
@@ -84,7 +88,7 @@ func sleep(d time.Duration, sigs <-chan os.Signal) bool {
 	case <-timer.C:
 		return true
 	case sig := <-sigs:
-		fmt.Fprintf(os.Stderr, "loop: signal %s, exit\n", sig)
+		slog.Info("signal, exit", "signal", sig.String())
 		return false
 	}
 }

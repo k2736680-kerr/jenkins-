@@ -1,0 +1,35 @@
+# 跟代码走。流水线注入镜像名、发布端口、栈目录三个占位符。
+# 不写宿主机 IP、不写代理变量、不写版本号（Go 版本由编译期 -X 注入）。
+name: vega-api
+
+services:
+  app:
+    image: __IMAGE__
+    container_name: vega-api-app
+    restart: unless-stopped
+    stop_grace_period: 30s
+    env_file: __STACK_DIR__/.env
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "__PUBLISH_PORT__:8080"
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "3"
+
+  cleaner:
+    image: __IMAGE__
+    container_name: vega-api-cleaner
+    restart: unless-stopped
+    stop_grace_period: 30s
+    env_file: __STACK_DIR__/.env
+    environment:
+      TZ: Asia/Shanghai
+    entrypoint: ["/app/loop", "3600", "/app/watch-face-feedback-cleaner"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "3"

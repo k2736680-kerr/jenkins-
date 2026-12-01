@@ -16,7 +16,7 @@ goCdPipeline(
     prodBranch        : 'master',
     // 2026-11-27 实测：build worker 已能 SSH 正式 Tailscale 100.105.26.78:8722，CD 不必绑 155。
     // 运维 ACTION（重启/配发）仍 node("test-host") → 节点显示名「155」。
-    deployLabel       : 'build',
+    deployLabel       : 'test-host',   // 只有 155 通 Tailscale 正式机
     image             : 'moyoung-cn-guangzhou.cr.volces.com/service/go-build:1.26-r2',
     testCmd           : 'make test-ci',
     checkMigrations   : true,
@@ -61,22 +61,24 @@ goCdPipeline(
         ],
         deploy: [
             services: [[
-                name: 'app',
-                ports: [],
-                compose: [network_mode: 'host', stop_grace_period: '60s'],
-                health: [type: 'http', port: '2053', path: '/', ok: [200, 401, 404]],
+                name     : 'app',
+                container: 'martechmng-be',
+                ports    : [],
+                compose  : [network_mode: 'host', stop_grace_period: '60s'],
+                health   : [type: 'http', port: '2053', path: '/', ok: [200, 401, 404]],
             ]],
         ],
     ],
 
     deploy            : [
         containerPort : '8082',
-        composeFile   : 'deploy/docker-compose.yaml',
+        composeFile   : 'docker/docker-compose.yaml',
         healthWaitSec : 180,
         logging       : [driver: 'json-file', options: ['max-size': '100m', 'max-file': '7']],
         services      : [[
-            name: 'app',
-            health: [type: 'http', path: '/', ok: [200, 401, 404]],
+            name     : 'app',
+            container: 'martechmng-be',
+            health   : [type: 'http', path: '/', ok: [200, 401, 404]],
         ]],
     ],
 
