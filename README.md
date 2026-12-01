@@ -34,6 +34,9 @@ jenkins自动化/
 │   │   ├── 完整发布方案-对齐martech.md   通用流程
 │   │   └── 定稿/                    成品文件（Dockerfile、compose 模板、部署脚本、入口、目标 Jenkinsfile）
 │   ├── martechmng-be/               Go 项目（已切流）；手册 接入方案.md
+│   ├── vega-api/                    Go 已上线；正式+备用同步；手册 接入方案.md
+│   ├── fusionhub/                   PHP 已切流；迁 docker/；手册 接入方案.md
+│   ├── k3s-migration/               ADQ-656：Linear 回复报告 + 可行性评估 + PoC
 │   └── sirius-proxy/
 ├── shared/
 │   ├── docs/                        访问凭据、目录挂载端口日志标准、服务器目录标准、新项目接入清单、mac 节点
