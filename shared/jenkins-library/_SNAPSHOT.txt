@@ -3,6 +3,6 @@
 线上 tip（2026-12-01）：9da5a35 chore: 删除 vega-server 历史模板，php 模板只保留一份（标签 v1）
   含 2c6dcb2（失败原因 + preserveStashes）、ff8dcfe（PHP SSH 预检）
   回退点：标签 pre-diag-20261130（= 535ad6d）
-分支：master；vega-api 用 @v3（319cb1a），其余 Job 用 @master（tip 8a20a48）
+分支：master；vega-api 用 @v4（e61d1b9，compose 原样部署），其余 Job 用 @master（同 tip）
 Go：CI 镜像从业务仓 Dockerfile 的 GO_IMAGE 解析；参数 VERIFY_ONLY 已改名 BUILD_ONLY；testConfirm 可开测发确认
 本目录文件树可能仍滞后于 tip；以 155 mirror 为准。

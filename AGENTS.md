@@ -16,7 +16,7 @@ Jenkins/CD **文档 + 方案 + 只读共享库快照**，不是在线上直接�
 5. `shared/docs/访问凭据与登录方式.md`（SSH/Jenkins API 方法，**不含明文**）
 
 **不要**把 `_历史归档/` 当真相；过期 IP 可能只留在归档里。  
-**线上共享库真相**在 155：`/data/volumes/jenkins/jenkins-library-mirror` 分支 **`master`**（2026-12-01 tip `8a20a48`；标签 `v3` = `319cb1a`；vega-api 用 `@v3`，其余 Job 用 `@master`；本仓 `shared/jenkins-library/` 可能滞后，勿当最新）。
+**线上共享库真相**在 155：`/data/volumes/jenkins/jenkins-library-mirror` 分支 **`master`**（2026-12-01 tip `e61d1b9` = 标签 `v4`（compose 按业务仓原样部署）；vega-api 用 `@v4`，其余 Job 用 `@master`；本仓 `shared/jenkins-library/` 可能滞后，勿当最新）。
 
 ## 目录
 
