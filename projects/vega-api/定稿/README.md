@@ -1,6 +1,6 @@
 # vega-api 定稿 · 与业务仓 / Jenkins 任务对齐
 
-> 同步：2026-12-01，业务仓 `main` = `3a89125`，Job 库 `@v1`（= mirror `master` `9da5a35`）。  
+> 同步：2026-12-01，业务仓 `main` = `3a89125`，Job 库 `@v3`（`319cb1a`），含备用服 backup-mini。  
 > 怎么发、现网：上级 `接入方案.md`。  
 > 镜像标签：**永远** `vega-api:<git-sha7>-<arch>`，禁止 `:latest`。正式口 **`8090`**。
 

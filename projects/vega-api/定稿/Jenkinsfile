@@ -1,4 +1,4 @@
-@Library('jenkins-library@v1') _
+@Library('jenkins-library@v3') _
 
 properties([parameters(goParams(testBranch: 'test', prodBranch: 'main'))])
 
@@ -32,6 +32,12 @@ goCdPipeline(
     prod                : [ target: 'prod-5',  host: '10.0.10.5',  sshCredential: 'prod-deploy-ssh',
                             publishPort: '8090', platform: 'linux/arm64' ],
 
+    // 备用生产（Mac mini）：正式发布成功后自动跟随；失败只告警
+    backup              : [ target: 'backup-mini', host: '113.105.118.50',
+                            sshPort: '22000', sshUser: 'mario', sshCredential: 'prod-deploy-ssh',
+                            stackDir: '/Users/mario/docker/vega-api',
+                            publishPort: '8090', platform: 'linux/arm64' ],
+
     deploy              : [
         containerPort : '8080',
         // 业务仓的 docker/docker-compose.yaml；镜像名、端口、栈目录由流水线注入
@@ -47,3 +53,4 @@ goCdPipeline(
         healthWaitSec : 120,
     ],
 )
+
