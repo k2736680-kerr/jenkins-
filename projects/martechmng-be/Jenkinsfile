@@ -1,4 +1,4 @@
-@Library('jenkins-library@master') _
+@Library('jenkins-library@v4') _
 
 // martechmng-be：一个 Job，两类入口
 // 1) ACTION=流水线（默认，含 webhook）→ goCdPipeline 三步 CD
@@ -425,10 +425,11 @@ goCdPipeline(
         ],
         deploy: [
             services: [[
-                name: 'app',
-                ports: [],
-                compose: [network_mode: 'host', stop_grace_period: '60s'],
-                health: [type: 'http', port: '2053', path: '/', ok: [200, 401, 404]],
+                name     : 'app',
+                container: 'martechmng-be',
+                ports    : [],
+                compose  : [network_mode: 'host', stop_grace_period: '60s'],
+                health   : [type: 'http', port: '2053', path: '/', ok: [200, 401, 404]],
             ]],
         ],
     ],
@@ -436,12 +437,13 @@ goCdPipeline(
     deploy            : [
         // config.yaml server.port=8082；compose 映射 __PUBLISH_PORT__:8082
         containerPort : '8082',
-        composeFile   : 'deploy/docker-compose.yaml',
+        composeFile   : 'docker/docker-compose.yaml',
         healthWaitSec : 180,
         logging       : [driver: 'json-file', options: ['max-size': '100m', 'max-file': '7']],
         services      : [[
-            name: 'app',
-            health: [type: 'http', path: '/', ok: [200, 401, 404]],
+            name     : 'app',
+            container: 'martechmng-be',
+            health   : [type: 'http', path: '/', ok: [200, 401, 404]],
         ]],
     ],
 
@@ -452,4 +454,5 @@ goCdPipeline(
         commitMessage : 'chore: update swagger docs',
     ],
 )
+
 
