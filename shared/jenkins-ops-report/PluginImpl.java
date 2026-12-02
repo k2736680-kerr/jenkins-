@@ -42,6 +42,16 @@ public class PluginImpl extends Plugin {
         if (!hasLiveLogs) {
             Jenkins.get().getExtensionList(TransientActionFactory.class).add(new LiveLogsFactory());
         }
+        boolean hasConfigFile = false;
+        for (TransientActionFactory<?> factory : Jenkins.get().getExtensionList(TransientActionFactory.class)) {
+            if (factory instanceof ConfigFileFactory) {
+                hasConfigFile = true;
+                break;
+            }
+        }
+        if (!hasConfigFile) {
+            Jenkins.get().getExtensionList(TransientActionFactory.class).add(new ConfigFileFactory());
+        }
         boolean hasProjectAccess = false;
         for (TransientActionFactory<?> factory : Jenkins.get().getExtensionList(TransientActionFactory.class)) {
             if (factory instanceof ProjectAccessFactory) {

@@ -1,0 +1,54 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:f="/lib/form">
+  <l:layout title="配置文件 - ${it.job.displayName}" noresearch="true">
+    <st:include it="${it.job}" page="sidepanel.jelly"/>
+    <l:main-panel>
+      <j:choose>
+        <j:when test="${!it.canManage()}">
+          <div class="error">只有本项目的项目管理员或 admin 能查看和修改配置文件。</div>
+        </j:when>
+        <j:when test="${it.targets.isEmpty()}">
+          <h1>配置文件</h1>
+          <p>还没有目标机信息。跑一次「测试服·健康检查」后再打开。</p>
+        </j:when>
+        <j:otherwise>
+          <j:set var="envName" value="${empty(request2.getParameter('env')) ? (it.targets.containsKey('test') ? 'test' : 'prod') : request2.getParameter('env')}"/>
+          <j:set var="t" value="${it.targets.get(envName)}"/>
+          <h1>配置文件 — ${it.job.displayName}</h1>
+          <div class="jenkins-tab-bar" style="margin-bottom:12px">
+            <j:forEach var="e" items="${it.targets.keySet()}">
+              <a class="jenkins-button ${e == envName ? 'jenkins-button--primary' : ''}" href="?env=${e}" style="margin-right:8px">${it.targets.get(e).label}</a>
+            </j:forEach>
+          </div>
+          <j:if test="${t != null}">
+            <p>
+              <strong>${t.label}</strong>：<code>${t.user}@${t.host}:${t.path}</code>
+              　<a href="download?env=${envName}">下载</a>
+            </p>
+            <p>保存后会先在目标机 <code>${t.stackDir}/.archive/config/</code> 备份原文件，再重建这个项目的容器（约 1 分钟）。</p>
+            <f:form method="post" action="save" name="save">
+              <input type="hidden" name="env" value="${envName}"/>
+              <textarea name="content" class="jenkins-input" spellcheck="false"
+                        style="width:100%;height:480px;font-family:monospace;font-size:13px">${it.read(envName)}</textarea>
+              <f:entry title="修改说明（必填）">
+                <input type="text" name="note" class="jenkins-input" maxlength="200"/>
+              </f:entry>
+              <f:entry>
+                <label><input type="checkbox" name="confirm" value="yes"/> 我确认写入${t.label}并重启这个项目</label>
+              </f:entry>
+              <f:submit value="保存并重启${t.label}"/>
+            </f:form>
+          </j:if>
+          <h2>最近记录</h2>
+          <j:choose>
+            <j:when test="${it.audit.isEmpty()}"><p>暂无。</p></j:when>
+            <j:otherwise>
+              <pre style="white-space:pre-wrap"><j:forEach var="a" items="${it.audit}">${a}
+</j:forEach></pre>
+            </j:otherwise>
+          </j:choose>
+        </j:otherwise>
+      </j:choose>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>
