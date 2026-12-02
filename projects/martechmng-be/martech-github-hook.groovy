@@ -101,6 +101,9 @@ class MartechGithubHookFilter implements Filter {
 
     private String handle(String event, def payload) {
         def repo = payload?.repository?.full_name
+        if (repo == 'mario-moyoung/vega-api') {
+            return handleVega(event, payload)
+        }
         if (repo != REPO) {
             return 'ignored-repo'
         }
@@ -420,6 +423,48 @@ class MartechGithubHookFilter implements Filter {
         )
         def found = creds.find { it.id == 'github-token' }
         return found?.password?.plainText
+    }
+
+    /** vega-api 没有审核机器人。push 到 test 或 main 直接构建，不合并。 */
+    private String handleVega(String event, def payload) {
+        if (event == 'ping') {
+            return 'pong'
+        }
+        if (event != 'push') {
+            return 'ignored'
+        }
+        def ref = (payload?.ref ?: '').toString()
+        def deleted = payload?.deleted == true || (payload?.after ?: '') == ('0' * 40)
+        if (deleted) {
+            return 'ignored'
+        }
+        if (ref != 'refs/heads/test' && ref != 'refs/heads/main') {
+            return 'ignored'
+        }
+        def branch = ref.endsWith('/main') ? 'main' : 'test'
+        def sha = (payload?.after ?: '').toString()
+        return queueJob('moyoung-service/vega-api', branch, sha, "GitHub push ${ref}")
+    }
+
+    private String queueJob(String jobName, String branch, String headSha, String noteText) {
+        def ctx = ACL.as2(ACL.SYSTEM2)
+        try {
+            def job = Jenkins.get().getItemByFullName(jobName)
+            if (job == null || !job.isBuildable()) {
+                return 'job-unavailable'
+            }
+            def params = new ParametersAction([
+                new StringParameterValue('BRANCH', branch),
+                new StringParameterValue('HEAD_SHA', headSha ?: ''),
+                new BooleanParameterValue('VERIFY_ONLY', false),
+                new BooleanParameterValue('BUILD_ONLY', false),
+            ])
+            def cause = new CauseAction(new Cause.RemoteCause('jenkins-hook.test.moyoung.com', noteText))
+            def future = job.scheduleBuild2(0, params, cause)
+            return future == null ? 'not-queued' : 'queued'
+        } finally {
+            ctx.close()
+        }
     }
 
     private String queue(String branch, String baseSha, String headSha, boolean verifyOnly, String noteText) {
