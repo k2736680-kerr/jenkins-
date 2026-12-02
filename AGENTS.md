@@ -5,7 +5,9 @@
 ## 是什么
 
 Jenkins/CD **文档 + 方案 + 只读共享库快照**，不是在线上直接改 Jenkins 的代码仓。  
-2026-12-02 按 Jenkins 实际构建核对：vega-api、martechmng-be、vega-server、fusionhub、deneb、pollux、proxima、sirius-proxy、alphecca-grpc 测试 + 正式都已发布；sirius-grpc 测试已切流、正式待点；phact 测试通过（#20）、正式待 Codeup 合并 test→master；volcengine-web / moy-requestly 仓库未找到（见 `shared/docs/代码仓库清单.md`）。
+2026-12-02 14:40 按 Jenkins 实际构建核对：vega-api、martechmng-be、vega-server、fusionhub、deneb、pollux、proxima、sirius-proxy、alphecca-grpc、sirius-grpc、phact（#21，`dac391f-arm64`）测试 + 正式都已发布（共 11 个）；volcengine-web / moy-requestly 仓库未找到（见 `shared/docs/代码仓库清单.md`）。
+
+2026-12-02：Jenkins 首页只留 2 个文件夹 `Ad-Quanta`（内含 `martechmng-be-ci`）和 `moyoung-service`。agena-build/agena-release/Mario-test1 已删（配置备份在 `secrets/jobs-backup-20261202/`）。martech webhook 的 JOB 已改为 `Ad-Quanta/martechmng-be-ci`（155 上原文件备份 `.bak-20261202`）。
 
 ## 接手顺序（必须）
 

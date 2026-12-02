@@ -1,6 +1,6 @@
 # 完整发布方案（对齐 martechmng-be-ci）
 
-> 流程以 Go 项目 `martechmng-be-ci` 为准（`goCdPipeline` + `martech-github-hook.groovy`）。
+> 流程以 Go 项目 `Ad-Quanta/martechmng-be-ci` 为准（`goCdPipeline` + `martech-github-hook.groovy`）。
 > PHP 项目（vega-server）用 `phpCdPipeline`，阶段顺序与 Go 相同，差别只在构建和部署脚本。
 > 分支名、主机、端口、目录、健康检查、PHP 版本都是模板变量。下面用 vega 的现值举例。
 >
@@ -244,7 +244,7 @@ PHP 流水线已经会发：测试分支成功、main 测发成功、正式成�
 
 流程目标与 Go 相同。vega 现在还差这些，缺一项就不能把 `requireAiReview` 打开：
 
-| 项 | Go（martechmng-be-ci） | PHP（vega）现状 |
+| 项 | Go（Ad-Quanta/martechmng-be-ci） | PHP（vega）现状 |
 |---|---|---|
 | Webhook | `martech-github-hook.groovy`，仓库和任务名写死 martech | 没有 vega 的 hook。要做成按项目配置仓库、任务、`testBranch`、`prodBranch` |
 | 测试分支门禁 | AI 通过才自动合并并构建；直接 push 不构建 | `requireAiReview=true` 直接报错 |
