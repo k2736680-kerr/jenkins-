@@ -1,9 +1,8 @@
 @Library('jenkins-library@master') _
 
 // martechmng-be：和其他项目同一套（2026-12-02 统一）。
-//   ACTION=发布（默认，webhook 也是它）→ goCdPipeline 测试服 → 审批 → 正式服
-//   ACTION=测试服/正式服·查看日志、健康检查、重启 → 共享库 opsAction
-//   改配置：任务侧栏「配置文件」（项目管理员）
+//   构建 = 发布：goCdPipeline 测试服 → 审批 → 正式服（webhook 也是它）
+//   查看日志 / 健康检查 / 重启：任务侧栏「运维」；改配置：侧栏「配置文件」（项目管理员）
 // webhook（martech-github-hook.groovy）传 BRANCH / HEAD_SHA / BASE_SHA / PR_NUMBER / PR_BASE。
 
 // GitHub push 触发时默认参数 BRANCH=test，必须按最近 PushEvent 解析真实分支
@@ -59,7 +58,7 @@ PY
 }
 
 
-// —— 发布和固定动作都由 goCdPipeline 处理（固定动作见共享库 opsAction）——
+// —— 发布 ——
 goCdPipeline(
     projectName       : 'martechmng-be',
     repo              : 'https://github.com/Ad-Quanta/martechmng-be.git',

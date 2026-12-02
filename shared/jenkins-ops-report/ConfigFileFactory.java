@@ -6,7 +6,7 @@ import java.util.Collection;
 import java.util.Collections;
 import jenkins.model.TransientActionFactory;
 
-/** 所有任务挂「配置文件」；没有权限或没有 ops-targets.json 时图标不显示。 */
+/** 所有任务挂「运维」和「配置文件」；没有权限或没有 ops-targets.json 时图标不显示。 */
 public class ConfigFileFactory extends TransientActionFactory<Job> {
     @Override
     public Class<Job> type() {
@@ -15,6 +15,6 @@ public class ConfigFileFactory extends TransientActionFactory<Job> {
 
     @Override
     public Collection<? extends Action> createFor(Job target) {
-        return Collections.singletonList(new ConfigFileAction(target));
+        return java.util.Arrays.asList(new OpsPanelAction(target), new ConfigFileAction(target));
     }
 }

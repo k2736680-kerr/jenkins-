@@ -107,6 +107,7 @@ public class ConfigFileAction implements Action {
                 t.put("project", project);
                 String path = e.optString("configPath", "");
                 t.put("path", path.isEmpty() ? e.optString("stackDir") + "/" + file : path);
+                t.put("appLogDir", root.optString("appLogDir", "/var/www/html/storage/logs"));
                 if (valid(t)) {
                     out.put(name, t);
                 }
@@ -124,10 +125,11 @@ public class ConfigFileAction implements Action {
                 && SAFE_PATH.matcher(t.get("stackDir")).matches()
                 && SAFE_NAME.matcher(t.get("file")).matches()
                 && SAFE_PATH.matcher(t.get("path")).matches() && !t.get("path").contains("..")
-                && SAFE_NAME.matcher(t.get("project")).matches();
+                && SAFE_NAME.matcher(t.get("project")).matches()
+                && (t.get("appLogDir").isEmpty() || SAFE_PATH.matcher(t.get("appLogDir")).matches());
     }
 
-    private Map<String, String> target(String env) {
+    Map<String, String> target(String env) {
         Map<String, String> t = getTargets().get(env == null ? "" : env);
         if (t == null) {
             throw new IllegalArgumentException("没有这个环境：" + env);
@@ -227,7 +229,7 @@ public class ConfigFileAction implements Action {
         }
     }
 
-    private synchronized void audit(String env, String op, String note, String sha, String result) {
+    synchronized void audit(String env, String op, String note, String sha, String result) {
         try {
             User u = User.current();
             String who = u == null ? "?" : (u.getFullName() + "(" + u.getId() + ")");
@@ -241,7 +243,7 @@ public class ConfigFileAction implements Action {
         }
     }
 
-    private static String sha(String s) {
+    static String sha(String s) {
         try {
             byte[] d = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
@@ -291,7 +293,7 @@ public class ConfigFileAction implements Action {
                 + "echo CONFIG_SAVE_OK\n";
     }
 
-    private static final class Result {
+    static final class Result {
         final int code;
         final String out;
 
@@ -301,7 +303,12 @@ public class ConfigFileAction implements Action {
         }
     }
 
-    private Result ssh(Map<String, String> t, String script) throws Exception {
+    Result ssh(Map<String, String> t, String script) throws Exception {
+        return ssh(t, script, "bash -s");
+    }
+
+    /** remoteCmd 由调用方拼好，参数必须已校验为安全字符。 */
+    Result ssh(Map<String, String> t, String script, String remoteCmd) throws Exception {
         SSHUserPrivateKey cred = null;
         for (SSHUserPrivateKey c : CredentialsProvider.lookupCredentialsInItem(
                 SSHUserPrivateKey.class, job, ACL.SYSTEM2, Collections.emptyList())) {
@@ -324,7 +331,7 @@ public class ConfigFileAction implements Action {
             Collections.addAll(cmd, "ssh", "-i", key.getAbsolutePath(), "-p", t.get("port"),
                     "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=15",
                     "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile=" + known.getAbsolutePath(),
-                    t.get("user") + "@" + t.get("host"), "bash -s");
+                    t.get("user") + "@" + t.get("host"), remoteCmd);
             File err = File.createTempFile("cfgerr", "", dir);
             ProcessBuilder pb = new ProcessBuilder(cmd).redirectError(err);
             Process p = pb.start();

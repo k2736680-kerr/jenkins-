@@ -16,7 +16,10 @@ public class LiveLogsFactory extends TransientActionFactory<Job> {
 
     @Override
     public Collection<? extends Action> createFor(Job target) {
-        // Only attach to the martech CI job (and any job that already uses ops actions).
+        // 2026-12-02 起由「运维」页面统一提供查看日志，这里不再挂（martech 以前的「实时日志」）。
+        if (target != null) {
+            return Collections.emptyList();
+        }
         String name = target.getName();
         if (name == null) {
             return Collections.emptyList();

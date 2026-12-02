@@ -15,6 +15,7 @@ mkdir -p "$BUILD/classes/martech/ops/OpsActionParameterDefinition" \
          "$BUILD/classes/martech/ops/StageLogRedirector" \
          "$BUILD/classes/martech/ops/ProjectAccessAction" \
          "$BUILD/classes/martech/ops/ConfigFileAction" \
+         "$BUILD/classes/martech/ops/OpsPanelAction" \
          "$BUILD/src/martech/ops"
 
 cp "$ROOT"/*.java "$BUILD/src/martech/ops/"
@@ -32,6 +33,9 @@ cp "$ROOT/StageLogRedirector/header.jelly" "$BUILD/classes/martech/ops/StageLogR
 cp "$ROOT/ProjectAccessAction/index.jelly" "$BUILD/classes/martech/ops/ProjectAccessAction/index.jelly"
 cp "$ROOT/ConfigFileAction/index.jelly" "$BUILD/classes/martech/ops/ConfigFileAction/index.jelly"
 cp "$ROOT/ConfigFileAction/result.jelly" "$BUILD/classes/martech/ops/ConfigFileAction/result.jelly"
+cp "$ROOT/OpsPanelAction/index.jelly" "$BUILD/classes/martech/ops/OpsPanelAction/index.jelly"
+cp "$ROOT/OpsPanelAction/result.jelly" "$BUILD/classes/martech/ops/OpsPanelAction/result.jelly"
+cp "$ROOT/ops.sh" "$BUILD/classes/martech/ops/ops.sh"
 
 # Caller must export CP=colon-separated compile classpath
 : "${CP:?set CP to jenkins-core + stapler + json-lib + symbol-annotation + spring-security-core + servlet-api + localizer}"
@@ -42,7 +46,7 @@ cat > "$BUILD/MANIFEST.MF" <<EOF
 Manifest-Version: 1.0
 Short-Name: martech-ops-report
 Long-Name: Martech Ops Report
-Plugin-Version: 1.35
+Plugin-Version: 1.36
 Jenkins-Version: 2.479.1
 Jenkins-ClassFilter-Whitelisted: true
 Plugin-Class: martech.ops.PluginImpl

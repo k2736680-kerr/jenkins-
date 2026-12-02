@@ -1,0 +1,14 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
+  <l:layout title="运维 - ${it.job.displayName}" noresearch="true">
+    <st:include it="${it.job}" page="sidepanel.jelly"/>
+    <l:main-panel>
+      <h1>运维 — ${it.job.displayName}</h1>
+      <div class="${request2.getAttribute('ok') ? 'ok' : 'error'}" style="margin:12px 0">${request2.getAttribute('message')}</div>
+      <p><a class="jenkins-button" href="./">返回</a></p>
+      <j:if test="${!empty(request2.getAttribute('output'))}">
+        <pre style="white-space:pre-wrap;font-size:12px">${request2.getAttribute('output')}</pre>
+      </j:if>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>
