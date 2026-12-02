@@ -9,6 +9,8 @@ Jenkins/CD **文档 + 方案 + 只读共享库快照**，不是在线上直接�
 
 2026-12-02：Jenkins 首页只留 2 个文件夹 `Ad-Quanta`（内含 `martechmng-be-ci`）和 `moyoung-service`。agena-build/agena-release/Mario-test1 已删（配置备份在 `secrets/jobs-backup-20261202/`）。martech webhook 的 JOB 已改为 `Ad-Quanta/martechmng-be-ci`（155 上原文件备份 `.bak-20261202`）。
 
+权限：2026-12-02 改为按项目分配，见 `shared/docs/权限分配说明.md`（新人看不到项目，项目用户/项目管理员/admin 三层）。AI 不得擅自改角色分配。
+
 ## 接手顺序（必须）
 
 1. `shared/docs/所有项目通用规则.md`
