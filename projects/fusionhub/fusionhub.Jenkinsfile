@@ -45,6 +45,7 @@ phpCdPipeline(
         platform     : 'linux/amd64',
         publishPort  : '18003',
         hostGateway  : '10.0.80.214',
+        migrate      : true,
     ],
     prod              : [
         target       : 'prod-5',
@@ -54,5 +55,6 @@ phpCdPipeline(
         platform     : 'linux/arm64',
         publishPort  : '18003',
         hostGateway  : 'host-gateway',
+        migrate      : false,
     ],
 )
