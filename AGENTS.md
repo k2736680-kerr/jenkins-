@@ -11,6 +11,8 @@ Jenkins/CD **文档 + 方案 + 只读共享库快照**，不是在线上直接�
 
 权限：2026-12-02 改为按项目分配，见 `shared/docs/权限分配说明.md`（新人看不到项目，项目用户/项目管理员/admin 三层）。AI 不得擅自改角色分配。
 
+固定动作：2026-12-02 所有 `@master` 任务加了 ACTION（测试服/正式服 查看日志、健康检查、重启），见 `shared/docs/固定动作说明.md`。vega-server（`@v5`）和 martech 未接入；改配置未做。
+
 ## 接手顺序（必须）
 
 1. `shared/docs/所有项目通用规则.md`
@@ -44,6 +46,9 @@ secrets/           # gitignore：servers.env、jenkins.env 等
 
 ## AI 红线
 
+- **Git 署名（硬性）**：代用户提交（业务仓、共享库 mirror、本仓 `jenkins-`）一律  
+  `git -c user.name='kerr' -c user.email='kerr@moyoung.com' commit ...`  
+  **禁止**自造署名：`kerr-ai`、`jenkins-ci`、`jenkins-bot`、`ci@local`、`r18-patch`、`root` 等。Jenkins 会按提交作者自动建用户；乱署名会堆出一堆无人认领账号。
 - **禁止**未经书面方案与用户确认：改 Jenkins 权限、新建 Job、执行全量上线。
 - **禁止**在 AGENTS/README/提交里写明文密码、token、webhook。
 - 凭据只引用文件名：`secrets/servers.env`、`secrets/jenkins.env`；SSH 钥在 `~/AutoTestTools/Secrets/Ssh/`（本机，不进 git）。
