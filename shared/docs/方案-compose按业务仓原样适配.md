@@ -81,7 +81,8 @@
 | vega-api | 占位符写法（正式机手改版**没进仓库**） | 照常 | 同事要用新写法，就把正式机那份提交进业务仓 `test` 分支（我也可以代提交） |
 | vega-server | `${IMAGE:-…}` / `${HOST_PORT}` / `${STACK_DIR}` | 镜像、端口钉死，回滚可用 | 无（项目暂停，先测试服验证） |
 | pollux、proxima | `:latest` + 写死正式端口 | 可接入；测试服端口自动换 | 接入时建任务（需你批准） |
-| sirius-proxy、sirius-grpc、alphecca-grpc | compose 无 image，`:latest` 在目标机 override | 自检会拦下（§2.2-2） | 把 override 里的 `image:` 删掉，或把 image 搬进业务仓 compose |
+| sirius-proxy | compose 无 image，`:latest` 在目标机 override | 自检会拦下（§2.2-2） | 把 override 里的 `image:` 删掉，或把 image 搬进业务仓 compose |
+| sirius-grpc、alphecca-grpc | 已切流：业务仓 compose 有 ports；正式 override 已去 `image`/`ports`（2026-12-02） | — | 已处理 |
 | moy-requestly、volcengine-web | 同上 | 同上 | 先找到业务仓 |
 | phact、fusionhub、deneb | 占位符写法 | 不变 | 无 |
 | martechmng-be | 占位符写法（另一台机） | 不变 | 无 |

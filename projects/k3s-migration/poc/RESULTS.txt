@@ -1,0 +1,25 @@
+# ADQ-656 PoC results 2026-11-26T16:41:21+08:00
+cluster=k3d adq656-poc on 10.0.30.155
+http_port=18110
+ingress_host=demo-api.poc.local
+k3s=v1.31.5+k3s1
+
+## Nodes
+k3d-adq656-poc-server-0  Ready  control-plane
+k3d-adq656-poc-agent-0   Ready
+k3d-adq656-poc-agent-1   Ready
+
+## Verified
+- Cross-node schedule: 2 replicas on different nodes (podAntiAffinity)
+- Traefik Ingress: curl -H 'Host: demo-api.poc.local' http://127.0.0.1:18110/ → 200, version=v1
+- Rolling update to v2: rollout OK, page version=v2
+- rollout undo: Deployment revision rolled back; ConfigMap body stayed v2 until re-applied (documented limitation)
+- Node stop: with replica on agent-0, stop agent-0; remaining replicas kept HTTP 200
+  Note: default NotReady eviction is slow; PoC used force-delete of stuck pods to demonstrate reschedule.
+  A follow-up script run had an awk quoting bug in the success check; service availability (200) during node loss is the reliable observation.
+
+## Not verified here
+- Bare-metal k3s on 214/workers
+- Tailscale MTU / multi-site single cluster
+- Real app images (vega-api / martech)
+- Jenkins helm deploy path

@@ -1,0 +1,135 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-config
+  namespace: {{ .Release.Namespace }}
+data:
+  APP_ENV: {{ .Values.app.env | quote }}
+  MESSAGE: {{ .Values.app.message | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: demo-secret
+  namespace: {{ .Release.Namespace }}
+type: Opaque
+stringData:
+  DEMO_TOKEN: "poc-not-for-production"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-page
+  namespace: {{ .Release.Namespace }}
+data:
+  index.html: |
+    <!doctype html>
+    <html><head><title>adq656-poc</title></head>
+    <body>
+      <h1>ADQ-656 PoC</h1>
+      <p>version={{ .Values.app.version }}</p>
+      <p>{{ .Values.app.message }}</p>
+    </body></html>
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-api
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: demo-api
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: demo-api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: demo-api
+        version: {{ .Values.app.version | quote }}
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: demo-api
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: api
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 80
+          envFrom:
+            - configMapRef:
+                name: demo-config
+            - secretRef:
+                name: demo-secret
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: page
+              mountPath: /usr/share/nginx/html/index.html
+              subPath: index.html
+      volumes:
+        - name: page
+          configMap:
+            name: demo-page
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-api
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app: demo-api
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: demo-api
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: {{ .Values.ingress.entrypoints }}
+spec:
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: demo-api
+                port:
+                  name: http
+{{- end }}

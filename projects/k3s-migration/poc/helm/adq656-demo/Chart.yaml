@@ -1,0 +1,6 @@
+apiVersion: v2
+name: adq656-demo
+description: ADQ-656 Compose→K3s PoC demo (stateless HTTP)
+type: application
+version: 0.1.0
+appVersion: "v1"

@@ -1,0 +1,127 @@
+# 模拟现有无状态 Compose 服务（对齐 martechmng-be / vega-api 形态：单进程 HTTP + 健康检查）
+# Compose ports "8082:8082" → Service ClusterIP + Ingress
+# Compose env_file/.env → ConfigMap + Secret
+# Compose restart: unless-stopped → Deployment replicas + restartPolicy Always（默认）
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-api
+  namespace: adq656-poc
+  labels:
+    app: demo-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: demo-api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: demo-api
+        version: v1
+    spec:
+      # 混合架构时建议显式亲和；PoC 镜像为多架构 public nginx
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: demo-api
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: api
+          image: nginx:1.27-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+          envFrom:
+            - configMapRef:
+                name: demo-config
+            - secretRef:
+                name: demo-secret
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: page
+              mountPath: /usr/share/nginx/html/index.html
+              subPath: index.html
+      volumes:
+        - name: page
+          configMap:
+            name: demo-page
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-page
+  namespace: adq656-poc
+data:
+  index.html: |
+    <!doctype html>
+    <html><head><title>adq656-poc</title></head>
+    <body>
+      <h1>ADQ-656 PoC</h1>
+      <p>version=v1</p>
+      <p>Compose → Deployment/Service/Ingress demo</p>
+    </body></html>
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-api
+  namespace: adq656-poc
+  labels:
+    app: demo-api
+spec:
+  selector:
+    app: demo-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: demo-api
+  namespace: adq656-poc
+  annotations:
+    # K3s 默认 Traefik；k3d 同样带 Traefik ingress controller
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  rules:
+    - host: demo-api.poc.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: demo-api
+                port:
+                  name: http

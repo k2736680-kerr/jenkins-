@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: adq656-poc
+  labels:
+    app.kubernetes.io/part-of: adq656
+    purpose: compose-to-k3s-poc
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-config
+  namespace: adq656-poc
+data:
+  APP_ENV: "poc"
+  MESSAGE: "hello-from-k3s"
+---
+# 模拟 /data/stacks/<app>/.env 中的非生产密钥形态；PoC 用明文 Secret，生产应走 External Secrets / sealed-secrets
+apiVersion: v1
+kind: Secret
+metadata:
+  name: demo-secret
+  namespace: adq656-poc
+type: Opaque
+stringData:
+  DEMO_TOKEN: "poc-not-for-production"

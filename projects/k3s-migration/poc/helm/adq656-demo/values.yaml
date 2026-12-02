@@ -1,0 +1,23 @@
+replicaCount: 2
+image:
+  repository: nginx
+  tag: "1.27-alpine"
+  pullPolicy: IfNotPresent
+service:
+  port: 80
+ingress:
+  enabled: true
+  host: demo-api.poc.local
+  # K3s/k3d Traefik entrypoint
+  entrypoints: web
+app:
+  env: poc
+  message: hello-from-k3s
+  version: v1
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
