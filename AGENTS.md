@@ -5,7 +5,7 @@
 ## 是什么
 
 Jenkins/CD **文档 + 方案 + 只读共享库快照**，不是在线上直接改 Jenkins 的代码仓。  
-2026-12-02 按 Jenkins 实际构建核对：vega-api、martechmng-be、vega-server、fusionhub、deneb、pollux、proxima 测试 + 正式都已发布；phact 测试通过（#20）、正式待 Codeup 合并 test→master；sirius-proxy 已接；sirius-grpc 测试已切流、正式待点；alphecca-grpc 测试 + 正式已发布（#4 `111f373`）；volcengine-web / moy-requestly 仓库未找到（见 `shared/docs/代码仓库清单.md`）。
+2026-12-02 按 Jenkins 实际构建核对：vega-api、martechmng-be、vega-server、fusionhub、deneb、pollux、proxima、sirius-proxy、alphecca-grpc 测试 + 正式都已发布；sirius-grpc 测试已切流、正式待点；phact 测试通过（#20）、正式待 Codeup 合并 test→master；volcengine-web / moy-requestly 仓库未找到（见 `shared/docs/代码仓库清单.md`）。
 
 ## 接手顺序（必须）
 
