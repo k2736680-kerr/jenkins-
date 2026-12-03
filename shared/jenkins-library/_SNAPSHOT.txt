@@ -1,4 +1,4 @@
 155 mirror 只读快照。不要在这里改。
 来源：/data/volumes/jenkins/jenkins-library-mirror
-线上 tip（2026-12-03）：b67b5cc fix: blob not found 时 registry 补传层，去掉种层与 save|load
+线上 tip（2026-12-03）：d7b4e4e fix: push 遇 invalid_token 时重新 login 再试一次
   回退点：标签 pre-push-fix-20261203（= 5789c3b）

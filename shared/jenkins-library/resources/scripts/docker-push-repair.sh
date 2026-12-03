@@ -147,6 +147,25 @@ docker_push_with_blob_repair() {
     rm -f "$_log"
     return 0
   fi
+  # 同机多 Job 共用 ~/.docker/config.json 时，别的 Job trap logout 会把 token 弄失效
+  if grep -qiE 'invalid_token|authorization failed|access denied|unauthorized' "$_log"; then
+    _ref=$_image
+    _no_tag=${_ref%:*}
+    _host=${_no_tag%%/*}
+    echo "WARN: docker push auth failed; re-login ${_host} then retry once" >&2
+    if [ -n "${REGISTRY_PASSWORD-}" ] && [ -n "${REGISTRY_USER-}" ]; then
+      printf '%s' "$REGISTRY_PASSWORD" | docker login "$_host" --username "$REGISTRY_USER" --password-stdin >/dev/null || true
+    fi
+    set +e
+    docker push "$_image" >"$_log" 2>&1
+    _rc=$?
+    set -e
+    cat "$_log"
+    if [ "$_rc" -eq 0 ]; then
+      rm -f "$_log"
+      return 0
+    fi
+  fi
   _digest=$(sed -n 's/.*blob \(sha256:[0-9a-f]\{64\}\) not found.*/\1/p' "$_log" | head -1)
   if [ -z "$_digest" ]; then
     echo "ERROR: docker push failed (not a repairable blob-not-found); exit ${_rc}" >&2
