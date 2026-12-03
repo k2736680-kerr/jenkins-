@@ -1,5 +1,12 @@
 # 火山引擎容器镜像服务：应用仓坏层导致 push 失败
 
+> **⚠️ 2026-12-03 14:50 复核：本文结论不成立，不要发工单。**
+> - `go-runtime:alpine3.20-r4-amd64/-arm64` 的全部层（`25f1d6b1`、`42c787b5`、`e574a4ef` / `0289bef0`、`3f26bc2d`、`42c787b5`）在 `go-runtime` 和 `sirius-proxy` 仓都能读到（HEAD 200）。
+> - `48eff197`、`aed1d978` **不是 go-runtime 的层**，是 worker 本地构建出的 sirius-proxy 应用层；仓库里没有任何标签引用它们（逐个查了 sirius-proxy 全部 20 个标签）。
+> - 仓库回 404 `BLOB_UNKNOWN` 是因为这个层从没上传成功，不是「仓里坏了」。push 在上传这一层时失败，真正原因待查（见 `所有项目通用规则.md` 待办）。
+>
+> 以下为原稿，保留作记录。
+>
 > 给火山工单用。现象在 `sirius-proxy` 复现；同区同产品的其他 Go 应用仓也可能中招。  
 > 日期：2026-12-03 · 区域：广州 · 实例：`moyoung-cn-guangzhou.cr.volces.com`
 
