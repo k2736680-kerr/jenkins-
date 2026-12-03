@@ -1,0 +1,37 @@
+# build worker 标准（worker-02 / 03 / 04 / 05）
+
+> 更新：2026-12-03。4 台 worker 必须**完全一样**：任何构建落到任何一台都能跑。
+> 以前缺东西的原因：worker 是不同时间手工装的，没有标准和检查。worker-04 原是部署跳板，后来才进 build 池，漏了镜像加速（11-30 也缺过 arm64 模拟器）。本地 golang 镜像只是「跑过哪个项目就留下哪个」的缓存。
+
+## 1. 标准
+
+| 项 | 要求 |
+|---|---|
+| label | `build linux go php`；Jenkins agent 用户 `gnillor` |
+| Docker 镜像加速 | 4 台 `/etc/docker/daemon.json` 的 `registry-mirrors` **同一份列表**（以 worker-05 为准）。Worker 不能直连 Docker Hub / gcr |
+| buildx | 系统级插件（`/usr/libexec/docker/cli-plugins` 或 `/usr/local/lib/docker/cli-plugins`） |
+| arm64 模拟 | 系统包 `qemu-user-static` + `binfmt-support`，重启不丢 |
+| 编译镜像 | 各业务 Dockerfile 里的 `ARG GO_IMAGE`：现为 `golang:1.26.1`（spica-go）、`golang:1.27.4`（vega-api） |
+| 运行 / 基础镜像 | `go-runtime:alpine3.20-r4-amd64` / `-arm64`；`php-runtime:8.5-fpm-nginx-amd64` / `-arm64` |
+| 工具 | `curl` `git` `sha256sum` `gzip` `tar`（没有 python3，脚本用 sh / sed / grep） |
+| 安装方式 | 一律系统级、持久，不用临时容器 |
+
+## 2. 检查
+
+脚本：`shared/jenkins-init/worker-baseline-check.sh`（只读，逐项输出 `OK` / `MISS`）。
+
+什么时候跑：
+- 新加 worker；
+- 项目换 Go 版本（改了 `ARG GO_IMAGE`）或换基础镜像；
+- 构建报「拉不到镜像」「exec format error」。
+
+## 3. 2026-12-03 实查（补齐前）
+
+| worker | 镜像加速 | 本地 golang |
+|---|---|---|
+| 02 | daocloud | 1.25、1.26、1.27.4 |
+| 03 | daocloud、1ms | 1.26、1.27.4 |
+| 04 | **无** | 1.27.4 |
+| 05 | daocloud、dockerproxy、1panel、1ms | 1.26、1.27.4 |
+
+4 台都没有 `golang:1.26.1`。补齐后把检查输出写到这里。

@@ -42,7 +42,7 @@ secrets/           # gitignore：servers.env、jenkins.env 等
 - **镜像命名（所有项目，通用规则 §5）**：`<仓库名>:<git-sha7>-<arch>`，例 `vega-server:4775b8f-arm64`。不用 x86、不带 `linux-`、不带构建号。旧 `-b构建号` 已废弃。
 - **应用 Dockerfile + compose 进业务仓、跟代码走**；基础镜像（go-runtime）仍共用。vega-api / martech：**镜像内多阶段编译**（`goImageFromDockerfile`）。
 - vega / martech CD：`requireAiReview=false`；martech 向 test/master 的 PR 仍等 bot `No findings` 再经 hook 触发。
-- Worker 不能直连 Docker Hub/gcr；镜像在火山引擎仓；buildx 在 worker 上装系统级插件（Jenkins agent 用户 `gnillor`）。
+- Worker 不能直连 Docker Hub/gcr；镜像在火山引擎仓；buildx 在 worker 上装系统级插件（Jenkins agent 用户 `gnillor`）。build 池 worker-02/03/04/05 必须完全一样（镜像加速、编译镜像、运行镜像、模拟器），标准和检查见 `shared/docs/节点说明-build-worker.md`。
 - 正式机 IP 以文档为准（旧 `10.0.10.14/15` 已废弃，现 `10.0.10.5` / `10.0.10.6`）；改文档须全仓搜旧 IP。martech 正式为 Tailscale `100.105.26.78`。
 - 线上共享库路径：`/data/volumes/jenkins/jenkins-library-mirror`（容器内），非本仓 `shared/jenkins-library/`。
 
@@ -61,7 +61,9 @@ secrets/           # gitignore：servers.env、jenkins.env 等
 - vega-api：**已归档可用**。镜像内编译；compose 在业务仓 `docker/`，容器 `vega-api-app` / `vega-api-cleaner`；正式 **`10.0.10.5:8090`**（系统 Docker，非 rootless）；`testConfirm: false`（test 自动部署测服）；钉钉开。升 Go 改 Dockerfile `ARG GO_IMAGE`。自动触发需仓上配 webhook（见接入方案 §1）；未配则手工构建。**不要**本地 load 绕过仓库；`publishPort` 勿写回 `19999`。
 - martechmng-be：**已切流可用**。正式 **`100.105.26.78:2053`**；CD `deployLabel: test-host`（**只有 155 通 Tailscale 正式机**，worker-02~05 超时；线上 Job 2026-12-01 核验仍是 `test-host`）；155 只做部署 SSH 和运维 ACTION，不打包；钉钉开；Job `@master`。**不要**代点「发布正式服」。
 - vega-server：Frank 维护（`@v5`，正式 18001 + 备用 mini 60001）。动 `10.0.10.5` 上别的项目容器前先问用户。
-- PHP 新模板：业务仓 `Dockerfile`（TARGETARCH）+ `docker/`（compose、health.txt、4 份 conf）；CI 默认 `php-ci:composer2-r1-amd64`。新建 Job 须用户同意。
+- PHP 新模板：业务仓 `Dockerfile`（TARGETARCH）+ `docker/`（compose、health.txt、4 份 conf）；CI 默认 `php-ci:composer2-r1-amd64`。任务参数用现网名字 `deploy.dockerfile` / `context` / `composeFile` / `configDir`（`useBusinessDockerfile`、`stackLayout` 已删，项目文档里残留的不要抄）。新建 Job 须用户同意。
+- **重构后的项目（如 spica）**：业务仓代码和开发写好的部署文件原样用，**一律不改**；只配 Jenkins、目标机 `.env`、数据目录。模板对不上就改共享库（所有项目一起生效）或问用户。
+- spica：只有测试服，准备中。仓库 GitHub `mario-moyoung/spica-server` 分支 `test`；PHP 214:8183、Go 214:8185 分栈；桶 `moyoung-test` / 域名 `moyoung-test.moyoung.com`（密钥 `secrets/tos-test.env`）。手册 `projects/spica/接入方案.md`。
 
 ## Mac 注意
 
