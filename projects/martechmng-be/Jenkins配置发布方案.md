@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |----|------|
 | 文档性质 | 对外说明（产品 / 开发 / 运维） |
-| 适用系统 | Jenkins 任务 `Ad-Quanta/martechmng-be-ci` |
+| 适用系统 | Jenkins 任务 `ad-products/martechmng-be-ci` |
 | 适用应用 | `martechmng-be` |
 | 版本 | 最终版 |
 | 日期 | 2026-11-05 |
@@ -30,7 +30,7 @@
 | 项 | 说明 |
 |----|------|
 | 系统 | Jenkins |
-| 任务名 | `Ad-Quanta/martechmng-be-ci` |
+| 任务名 | `ad-products/martechmng-be-ci` |
 | 操作入口 | 任务页 → **Build with Parameters**（参数化构建） |
 | 动作选项 | **ACTION=配置**；其下再选环境 +「导出配置」或「上传发布」 |
 
@@ -62,7 +62,7 @@
 
 ### 3.1 怎么用（一个任务、一个「配置」入口）
 
-1. 打开 `Ad-Quanta/martechmng-be-ci` → Build with Parameters。  
+1. 打开 `ad-products/martechmng-be-ci` → Build with Parameters。  
 2. **ACTION** 选 **配置**。  
 3. **环境** 选 `test` / `prod`。  
 4. **操作**（CONFIG_OP）：  
@@ -154,7 +154,7 @@
 
 ## 8. 摘要
 
-**部署位置：** Jenkins 任务 `Ad-Quanta/martechmng-be-ci` 的参数化构建 → ACTION「配置发布」；配置母本在 Secret file；运行文件在各环境 `/data/stacks/martechmng-be/config.yaml`。
+**部署位置：** Jenkins 任务 `ad-products/martechmng-be-ci` 的参数化构建 → ACTION「配置发布」；配置母本在 Secret file；运行文件在各环境 `/data/stacks/martechmng-be/config.yaml`。
 
 **如何使用：** 选配置发布 → 选环境 → 上传或用凭证 → 填说明 → Build；（正式需 admin 批）。
 

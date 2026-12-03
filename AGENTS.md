@@ -7,11 +7,13 @@
 Jenkins/CD **文档 + 方案 + 只读共享库快照**，不是在线上直接改 Jenkins 的代码仓。  
 2026-12-02 14:40 按 Jenkins 实际构建核对：vega-api、martechmng-be、vega-server、fusionhub、deneb、pollux、proxima、sirius-proxy、alphecca-grpc、sirius-grpc、phact（#21，`dac391f-arm64`）测试 + 正式都已发布（共 11 个）；volcengine-web / moy-requestly 仓库未找到（见 `shared/docs/代码仓库清单.md`）。
 
-2026-12-02：vega-api、vega-server 已从 `moyoung-service/vega/` 移到 `moyoung-service/` 下（vega 文件夹已删）。Jenkins 首页只留 2 个文件夹 `Ad-Quanta`（内含 `martechmng-be-ci`）和 `moyoung-service`。agena-build/agena-release/Mario-test1 已删（配置备份在 `secrets/jobs-backup-20261202/`）。martech webhook 的 JOB 已改为 `Ad-Quanta/martechmng-be-ci`（155 上原文件备份 `.bak-20261202`）。
+2026-12-02：vega-api、vega-server 已从 `moyoung-service/vega/` 移到 `moyoung-service/` 下（vega 文件夹已删）。Jenkins 首页只留 2 个文件夹 `Ad-Quanta`（内含 `martechmng-be-ci`）和 `moyoung-service`。agena-build/agena-release/Mario-test1 已删（配置备份在 `secrets/jobs-backup-20261202/`）。martech webhook 的 JOB 已改为 `ad-products/martechmng-be-ci`（155 上原文件备份 `.bak-20261202`）。
 
 权限：2026-12-02 改为按项目分配，见 `shared/docs/权限分配说明.md`（新人看不到项目，项目用户/项目管理员/admin 三层）。AI 不得擅自改角色分配。
 
 固定动作：2026-12-02 任务侧栏「运维」（测试服/正式服 查看日志、健康检查、重启）和「配置文件」（项目管理员），插件 martech-ops-report 1.36，见 `shared/docs/固定动作说明.md`。构建参数不再有 ACTION。vega-server（`@v5`）未接入；martech 已统一。
+
+2026-12-03：Jenkins 文件夹 `Ad-Quanta` 已被人改名为 `ad-products`（12-02 23:02，改名人查不到），另有空文件夹 `ai-products`。martech 任务现为 `ad-products/martechmng-be-ci`；角色范围和 webhook 已同步（备份 155 `config.xml.bak-adproducts-20261203`、`martech-github-hook.groovy.bak-adproducts-20261203`）。**改文件夹名会让角色范围和 webhook 失效，改名后要同步。**
 
 ## 接手顺序（必须）
 

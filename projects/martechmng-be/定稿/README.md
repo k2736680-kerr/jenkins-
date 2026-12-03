@@ -7,7 +7,7 @@
 
 | 项 | 值 |
 |---|---|
-| Job | `Ad-Quanta/martechmng-be-ci`，`@Library('jenkins-library@master')`；无备用服 |
+| Job | `ad-products/martechmng-be-ci`，`@Library('jenkins-library@master')`；无备用服 |
 | 测服 | `10.0.30.155:8082` |
 | 正式 | `100.105.26.78:2053`（host 网络） |
 | 部署节点 | `deployLabel: test-host`（155；通 Tailscale 正式机） |
