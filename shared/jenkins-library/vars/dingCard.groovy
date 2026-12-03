@@ -27,11 +27,15 @@ def call(Map opts = [:]) {
     def buildNo = (env.BUILD_NUMBER ?: '').toString().trim()
     def reason = result == 'fail' ? (shown(opts.reason) ?: failureLine(currentBuild?.rawBuild)) : ''
 
-    def title = "${tone.icon} ${tone.label} · ${project} · GitHub"
+    // 通知栏标题：结果 + 环境/轨道 + 项目，一眼分清 test→测 / master→测 / master→正式
+    def scope = envName ?: tone.label
+    def title = "${tone.icon} ${tone.label} · ${scope} · ${project} · GitHub"
     if (title.length() > 64) {
-        def room = 64 - "${tone.icon} ${tone.label} ·  · GitHub".length()
-        def shortProject = room > 0 ? project.take(room) : project.take(16)
-        title = "${tone.icon} ${tone.label} · ${shortProject} · GitHub"
+        def prefix = "${tone.icon} ${tone.label} · ${scope} · "
+        def suffix = " · GitHub"
+        def room = 64 - prefix.length() - suffix.length()
+        def shortProject = room > 0 ? project.take(room) : project.take(12)
+        title = "${prefix}${shortProject}${suffix}"
     }
 
     def people = resolveDingPeople(opts.atKeys instanceof List ? opts.atKeys : [])
@@ -44,9 +48,7 @@ def call(Map opts = [:]) {
     if (who) {
         md.append("- **${whoLabel}**：${who}\n")
     }
-    if (envName) {
-        md.append("- **环境**：${envName}\n")
-    }
+    // 环境只进通知栏标题（scope），正文不再重复写「环境」
     md.append("- **项目**：${project}")
     if (buildNo) {
         md.append("　#${buildNo}")
@@ -158,12 +160,15 @@ def dingPerson(String key) {
     try {
         def u = hudson.model.User.getById(raw, false)
         if (u == null) {
+            // 只精确匹配全名/id。禁止 startsWith：否则 kerr 会误命中 kerr-ai。
             def lower = raw.toLowerCase()
-            def first = lower.split(/\s+/)[0]
-            u = hudson.model.User.getAll().find { x ->
+            def all = hudson.model.User.getAll()
+            def exact = all.findAll { x ->
                 def fn = (x?.fullName ?: '').toLowerCase()
-                return (x?.id ?: '') == raw || fn == lower || fn == first || fn.startsWith(first)
+                return (x?.id ?: '') == raw || fn == lower
             }
+            // 同名时优先钉钉 OIDC 长 id（真·登录账号）
+            u = exact.find { it.id ==~ /(?i)^[0-9A-Za-z_-]{20,}$/ } ?: (exact ? exact[0] : null)
         }
         if (u != null) {
             def name = clickName(u.id) ?: (u.fullName ?: raw).toString().trim()
@@ -181,6 +186,14 @@ def dingPerson(String key) {
     return [id: null, name: raw]
 }
 
+/** 连接类错误：ssh 超时、拒绝、DNS 解析失败等 */
+@NonCPS
+def isConnError(String low) {
+    return low.contains('deploy_failed') || low.contains('timed out') || low.contains('connection refused') ||
+        low.contains('could not resolve') || low.contains('no route to host') || low.contains('dial tcp') ||
+        low.startsWith('ssh:')
+}
+
 @NonCPS
 def failureLine(build) {
     if (build == null) {
@@ -188,7 +201,7 @@ def failureLine(build) {
     }
     try {
         def picked = []
-        build.getLog(160).each { line ->
+        build.getLog(800).each { line ->
             def s = line?.toString() ?: ''
             s = s.replaceAll(/\u001B\[[0-9;]*m/, '')
             s = s.replaceAll(/^\[[^\]]+\]\s*/, '').trim()
@@ -206,17 +219,30 @@ def failureLine(build) {
             if (low.contains('skipped due to earlier failure')) {
                 return
             }
+            // docker push/pull 进度行和结尾行不是原因
+            if (s ==~ /^[0-9a-f]{12}: .*/ || s.startsWith('Finished:')) {
+                return
+            }
+            // 审批提示里有「失败」二字，不是原因
+            if (s.contains('正式环境发布权限') || s.contains('不需要请 Abort') || s.contains('库表迁移不自动')) {
+                return
+            }
             def useful = s.contains('失败') || low.contains('error') || low.contains('failure') || low.contains('exit code') || s.contains('Exception') ||
                 low.contains('does not satisfy') || low.contains('problem ') || low.contains('lock file') || low.contains('your php version') ||
-                low.contains('sqlstate') || low.contains('rollback_failed') || low.contains('health check failed')
+                low.contains('sqlstate') || low.contains('rollback_failed') || low.contains('health check failed') ||
+                isConnError(low)
             if (useful) {
-                picked << s.take(180)
+                picked << s.replaceAll(/sha256:[0-9a-f]{12,}/, 'sha256:…').take(240)
             }
         }
         if (!picked) {
             return ''
         }
         // 优先更具体的依赖/平台错误，再退回其它错误行
+        def conn = picked.reverse().find { row -> isConnError(row.toLowerCase()) }
+        if (conn) {
+            return conn
+        }
         def preferred = picked.reverse().find { row ->
             def r = row.toLowerCase()
             return r.contains('does not satisfy') || r.contains('problem ') || r.contains('lock file') ||

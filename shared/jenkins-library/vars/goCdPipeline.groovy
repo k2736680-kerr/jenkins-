@@ -18,24 +18,30 @@
 // 只要验证请用 goPipeline；本入口自带完整 pipeline{}，勿嵌进其他剧本。
 //
 // 钉钉：actionCard 卡片（关键词须含 GitHub）；构建日志走按钮；@ 对应人员（OIDC unionId）。
+//
+// 打包与部署（所有项目同一套，只靠参数区分）：
+//   验证通过后，在同一个工作区由 goImageBuild 在 worker 上打镜像并推仓库（PR 模式在合并复验后打）；
+//   部署阶段由 imageDeploy 渲染 compose，ssh 到目标机只做 pull + compose up，失败回滚上一版镜像。
+//   参数含义和默认值：goImageSettings.groovy；基础镜像：resources/go/base-images.json。
 
 def call(Map cfg = [:]) {
     def resolved = goSettings(cfg)
     def repo = firstText(cfg.repo, env.REPO_URL)
     def credentialsId = firstText(cfg.credentialsId, env.CRED_ID, 'github-token')
     def agentLabel = firstText(cfg.label, 'build')
-    def deployLabel = firstText(cfg.deployLabel, 'test-host')
+    def deployLabel = firstText(cfg.deployLabel, agentLabel)
+    echo "goCdPipeline labels: agent=${agentLabel} deploy=${deployLabel}"
     def timeoutMin = (cfg.timeoutMinutes ?: 40) as int
     def checkMigrations = cfg.checkMigrations == true || cfg.checkMigrations?.toString() == 'true'
     def dingtalkCredential = firstText(cfg.dingtalkCredential, 'dingtalk-webhook')
     def registryCredential = firstText(cfg.registryCredential, 'volcengine-registry')
-    def apifoxCredential = firstText(cfg.apifoxCredential, 'apifox-token')
+    // 发布配置（镜像、环境、compose）统一在 goImageSettings 里整理，默认值都在那里。
+    def img = goImageSettings(cfg)
     def testBranch = firstText(cfg.testBranch, 'test')
     def prodBranch = firstText(cfg.prodBranch, 'master')
-    def testDeployTarget = firstText(cfg.testDeployTarget, 'test-155')
-    def prodDeployTarget = firstText(cfg.prodDeployTarget, 'prod')
+    def testDeployTarget = img.envs.test.target
+    def prodDeployTarget = img.envs.prod.target
     def projectName = firstText(cfg.projectName, 'app')
-    def deployHost = firstText(cfg.deployHost, '10.0.30.155')
     def approvalHours = (cfg.approvalHours ?: 8) as int
     def prodApprovalHours = (cfg.prodApprovalHours ?: cfg.approvalHours ?: 24) as int
     def skipDeployOnDocsOnly = cfg.skipDeployOnDocsOnly != false
@@ -46,6 +52,15 @@ def call(Map cfg = [:]) {
     def prMode = prNumber != ''
     def verifyMergedResult = !(cfg.verifyMergedResult == false || cfg.verifyMergedResult?.toString() == 'false')
     def testApprovalHours = (cfg.testApprovalHours ?: approvalHours) as int
+    // 测试分支部署前是否需要人工确认。默认关闭，按项目用 testConfirm: true 开启。
+    def testConfirm = (cfg.testConfirm == true || cfg.testConfirm?.toString() == 'true')
+
+    // 固定动作（查看日志 / 健康检查 / 重启）：不进发布流程
+    opsAction.record(img, cfg)
+    if (opsAction.handles()) {
+        opsAction.run(img, cfg + [deployLabel: deployLabel])
+        return
+    }
 
     pipeline {
         agent none
@@ -53,11 +68,12 @@ def call(Map cfg = [:]) {
             timestamps()
             disableConcurrentBuilds()
             buildDiscarder(logRotator(numToKeepStr: '20'))
+            preserveStashes(buildCount: 5)   // 失败后可 Restart from Stage（选「审批正式」）
             skipDefaultCheckout()
         }
         stages {
             stage('验证') {
-                agent { label agentLabel }
+                agent { label "${agentLabel}" }
                 options { timeout(time: timeoutMin, unit: 'MINUTES') }
                 steps {
                     script {
@@ -69,10 +85,31 @@ def call(Map cfg = [:]) {
                             headSha: firstText(cfg.headSha, params['HEAD_SHA'])
                         )
 
+                        // 检出后才知道 Dockerfile，CI 镜像在这里补齐（与正式构建同一版本）
+                        if (!resolved.image) {
+                            def ciImage = ''
+                            if (fileExists('Dockerfile')) {
+                                for (def raw : readFile('Dockerfile').readLines()) {
+                                    def s = raw.trim()
+                                    if (s.startsWith('ARG GO_IMAGE=')) {
+                                        ciImage = s.substring('ARG GO_IMAGE='.length()).trim()
+                                        break
+                                    }
+                                }
+                            }
+                            if (!ciImage) {
+                                error('无法确定 Go 版本：请在业务仓 Dockerfile 里写 ARG GO_IMAGE=golang:<version>')
+                            }
+                            resolved.image = ciImage
+                            echo "CI image from Dockerfile ARG GO_IMAGE: ${ciImage}"
+                            env.CD_GO_IMAGE = ciImage
+                        }
+
                         def branchName = (env.GIT_BRANCH_NAME ?: useBranch).toString().trim()
                         env.CD_BRANCH = branchName
                         env.CD_TEST_TARGET = testDeployTarget
                         env.CD_PROD_TARGET = prodDeployTarget
+                        env.CD_BACKUP_TARGET = img.envs.backup?.target ?: ''
                         env.CD_PR_MODE = prMode ? 'true' : 'false'
                         env.CD_PR_NUMBER = prNumber
                         env.CD_PR_VERIFIED_SHA = env.GIT_FULL ?: ''
@@ -122,10 +159,17 @@ def call(Map cfg = [:]) {
                             echo "AI review gate clean (PR #${prNumber}) sha=${env.GIT_FULL}"
                         }
 
-                        def verifyOnly = params['VERIFY_ONLY']?.toString() == 'true'
-                        if (verifyOnly) {
+                        // BUILD_ONLY=true：跑 CI，打镜像并推仓库，不部署
+                        def buildOnly = params['BUILD_ONLY']?.toString() == 'true'
+                        if (buildOnly) {
                             env.SKIP_DEPLOY = 'true'
-                            echo 'VERIFY_ONLY=true, skip deploy (tests still run)'
+                            env.BUILD_ONLY = 'true'
+                            echo 'BUILD_ONLY=true, build and push image but skip deploy'
+                        }
+                        // FORCE_BUILD 未配置时 params['FORCE_BUILD'] 为 null，?. 不会 NPE
+                        if (params['FORCE_BUILD']?.toString() == 'true') {
+                            env.CD_FORCE_BUILD = 'true'
+                            echo 'FORCE_BUILD=true，同 commit 也重新构建镜像'
                         }
 
                         // FLOW_TEST=true：跳过单测，只跑 CD 状态流转（本地验收用）
@@ -144,6 +188,17 @@ def call(Map cfg = [:]) {
                             env: resolved.env
                         )
 
+                        // 验证通过后，在同一个工作区打镜像（验过的 = 部署的）。
+                        // PR 模式的正式分支：要等合并后复验，镜像在「合并并复验」阶段打。
+                        if ((env.SKIP_DEPLOY != 'true' || env.BUILD_ONLY == 'true') && !(prMode && env.CD_TRACK == 'prod')) {
+                            goImageBuild(img)
+                            if (env.SKIP_DEPLOY != 'true') {
+                                goApiDocs(cfg)
+                            }
+                            // 部署阶段常换节点，工作区没有检出；把业务仓 compose 先 stash 给部署机
+                            stashComposeForDeploy(img)
+                        }
+
                         if (env.SKIP_DEPLOY != 'true') {
                             writeFile file: 'artifact.txt', text: """sha=${env.GIT_SHA}
 full=${env.GIT_FULL}
@@ -152,13 +207,42 @@ branch=${env.CD_BRANCH}
 track=${env.CD_TRACK}
 testTarget=${env.CD_TEST_TARGET}
 prodTarget=${env.CD_PROD_TARGET}
-imageTag=${env.GIT_SHA}
+testImage=${env.CD_TEST_IMAGE ?: ''}
+prodImage=${env.CD_PROD_IMAGE ?: ''}
 build=${env.BUILD_NUMBER}
 """
                             archiveArtifacts artifacts: 'artifact.txt'
                             echo "发布候选 ${env.GIT_SHA} track=${env.CD_TRACK} test=${env.CD_TEST_TARGET} prod=${env.CD_PROD_TARGET}"
                         }
                         env.CD_VERIFY_OK = 'true'
+                    }
+                }
+            }
+
+            // —— 测试分支：需要时先人工确认，再部署测试服 ——
+            stage('确认测发') {
+                when {
+                    expression {
+                        return env.SKIP_DEPLOY != 'true' &&
+                            env.CD_VERIFY_OK == 'true' &&
+                            env.CD_TRACK == 'test' &&
+                            testConfirm
+                    }
+                }
+                agent none
+                steps {
+                    script {
+                        def allowed = permittedReleasers()
+                        if (!allowed) {
+                            error('没有可发布测试服的账号。请先在任务「项目成员」里授予测试环境发布权限。')
+                        }
+                        def who = timeout(time: testApprovalHours, unit: 'HOURS') {
+                            input message: "确认部署 ${env.GIT_SHA} 到测试服 ${env.CD_TEST_TARGET}？\n代码作者：${displayOr(env.GIT_AUTHOR, '未知')}\n说明：${env.GIT_SUBJECT}\n有测试环境发布权限的人可点。不需要请 Abort。",
+                                  ok: '发布到测试服',
+                                  submitter: allowed,
+                                  submitterParameter: 'TEST_APPROVER'
+                        }
+                        env.CD_TEST_APPROVER = displayOr(who?.toString(), '未知')
                     }
                 }
             }
@@ -172,31 +256,19 @@ build=${env.BUILD_NUMBER}
                             env.CD_TRACK == 'test'
                     }
                 }
-                agent { label deployLabel }
+                agent { label "${deployLabel}" }
                 options { timeout(time: 45, unit: 'MINUTES') }
                 steps {
                     script {
                         env.CD_DEPLOY_TARGET = env.CD_TEST_TARGET
                         env.CD_ENV_LABEL = '测试'
-                        runDeploy(deployHost, projectName, apifoxCredential, dingtalkCredential, registryCredential, false)
+                        unstashComposeForDeploy()
+                        runHook(cfg, 'beforeTestDeploy')
+                        imageDeploy(img, 'test')
+                        runHook(cfg, 'afterTestDeploy')
                         currentBuild.displayName = "#${env.BUILD_NUMBER} 自动测试部署 ${env.GIT_SHA}"
                         currentBuild.description = "test 自动部署 ${env.CD_TEST_TARGET}｜作者 ${env.GIT_AUTHOR}：${env.GIT_SUBJECT}"
-                        notifyDingCard(dingtalkCredential, projectName, [
-                            result  : 'success',
-                            envName : '测试服',
-                            headline: '测试服已自动部署，验证已通过',
-                            who     : displayOr(env.GIT_AUTHOR, '自动'),
-                            whoLabel: '提交人',
-                            rows    : [
-                                ['目标', env.CD_TEST_TARGET],
-                                ['分支', env.CD_BRANCH],
-                                ['合并人', displayOr(env.GIT_MERGER)],
-                                ['版本', shortSha()],
-                                ['说明', env.GIT_SUBJECT],
-                            ],
-                            tip     : '测试 PR 经 AI 审核无问题后自动合并并部署，无需点审批。',
-                            atKeys  : prSubmitter(),
-                        ])
+                        cdNotify('testAuto', [credentialId: dingtalkCredential, project: projectName])
                     }
                 }
             }
@@ -211,25 +283,10 @@ build=${env.BUILD_NUMBER}
                             env.CD_PR_MODE == 'true'
                     }
                 }
-                agent { label deployLabel }
+                agent { label "${deployLabel}" }
                 steps {
                     script {
-                        notifyDingCard(dingtalkCredential, projectName, [
-                            result  : 'success',
-                            envName : '代码验证',
-                            headline: 'PR 验证通过，等待发布到测试服',
-                            who     : displayOr(env.GIT_AUTHOR, '未知'),
-                            whoLabel: '提交人',
-                            rows    : [
-                                ['PR', "#${env.CD_PR_NUMBER}"],
-                                ['验证版本', shortSha()],
-                                ['下一步', '点「发布到测试服」才会合并进 ' + prodBranch],
-                                ['测试服', env.CD_TEST_TARGET],
-                                ['说明', env.GIT_SUBJECT],
-                            ],
-                            tip     : '验证的是 PR 代码。点按钮后 Jenkins 才合并到 ' + prodBranch + '，并对合并结果复验一次再部署。',
-                            atKeys  : prSubmitter(),
-                        ])
+                        cdNotify('prPending', [credentialId: dingtalkCredential, project: projectName, prodBranch: prodBranch])
                     }
                 }
             }
@@ -274,7 +331,7 @@ build=${env.BUILD_NUMBER}
                             env.CD_PR_MODE == 'true'
                     }
                 }
-                agent { label agentLabel }
+                agent { label "${agentLabel}" }
                 options { timeout(time: timeoutMin, unit: 'MINUTES') }
                 steps {
                     script {
@@ -288,7 +345,9 @@ build=${env.BUILD_NUMBER}
                             image: resolved.image,
                             testCmd: resolved.testCmd,
                             envVars: resolved.env,
-                            doVerify: verifyMergedResult
+                            doVerify: verifyMergedResult,
+                            img: img,
+                            cfg: cfg
                         )
                     }
                 }
@@ -303,31 +362,18 @@ build=${env.BUILD_NUMBER}
                             env.CD_TRACK == 'prod'
                     }
                 }
-                agent { label deployLabel }
+                agent { label "${deployLabel}" }
                 options { timeout(time: 45, unit: 'MINUTES') }
                 steps {
                     script {
                         env.CD_DEPLOY_TARGET = env.CD_TEST_TARGET
                         env.CD_ENV_LABEL = '测试'
-                        runDeploy(deployHost, projectName, apifoxCredential, dingtalkCredential, registryCredential, false)
+                        unstashComposeForDeploy()
+                        runHook(cfg, 'beforeTestDeploy')
+                        imageDeploy(img, 'test')
+                        runHook(cfg, 'afterTestDeploy')
                         env.CD_TEST_DEPLOYED = 'true'
-                        notifyDingCard(dingtalkCredential, projectName, [
-                            result  : 'success',
-                            envName : '测试服',
-                            headline: '测试服部署成功，请验收',
-                            who     : displayOr(env.GIT_MERGER) ?: displayOr(env.GIT_AUTHOR, '未知'),
-                            whoLabel: env.GIT_MERGER ? '合并人' : '提交人',
-                            rows    : [
-                                ['目标', env.CD_TEST_TARGET],
-                                ['下一目标', "正式服 ${env.CD_PROD_TARGET}"],
-                                ['分支', env.CD_BRANCH],
-                                ['提交人', displayOr(env.GIT_AUTHOR)],
-                                ['版本', shortSha()],
-                                ['说明', env.GIT_SUBJECT],
-                            ],
-                            tip     : '测试服已部署。验收没问题后，到 Jenkins 点一次「发布正式服」。',
-                            atKeys  : prSubmitter(),
-                        ])
+                        cdNotify('testDeployed', [credentialId: dingtalkCredential, project: projectName])
                     }
                 }
             }
@@ -374,50 +420,53 @@ build=${env.BUILD_NUMBER}
                             env.CD_TEST_DEPLOYED == 'true'
                     }
                 }
-                agent { label deployLabel }
+                agent { label "${deployLabel}" }
                 options { timeout(time: 45, unit: 'MINUTES') }
                 steps {
                     script {
                         env.CD_DEPLOY_TARGET = env.CD_PROD_TARGET
                         env.CD_ENV_LABEL = '正式'
-                        sh """
-                            set -euo pipefail
-                            baselinedir="\$HOME/cd-baselines/${projectName}"
-                            mkdir -p "\$baselinedir"
-                            cur="\$baselinedir/current-image.txt"
-                            if [ -f "\$cur" ]; then
-                              echo "previous baseline: \$(cat "\$cur")"
-                              cp "\$cur" "\$baselinedir/previous-image.txt"
-                            else
-                              echo "首次正式路径：尚无历史标签，以本次发布后的镜像作为后续回退基线起点"
-                            fi
-                            echo "${env.GIT_SHA}" > "\$baselinedir/pending-image.txt"
-                        """
-                        runDeploy(deployHost, projectName, apifoxCredential, dingtalkCredential, registryCredential, true)
-                        sh """
-                            set -euo pipefail
-                            baselinedir="\$HOME/cd-baselines/${projectName}"
-                            mkdir -p "\$baselinedir"
-                            echo "${env.GIT_SHA}" > "\$baselinedir/current-image.txt"
-                            echo "baseline updated to ${env.GIT_SHA}"
-                        """
-                        notifyDingCard(dingtalkCredential, projectName, [
-                            result  : 'success',
-                            envName : '正式服',
-                            headline: '正式服部署成功',
-                            who     : displayOr(env.CD_PROD_APPROVER, '未知'),
-                            whoLabel: '发布人',
-                            rows    : [
-                                ['目标', env.CD_PROD_TARGET],
-                                ['分支', env.CD_BRANCH],
-                                ['合并人', displayOr(env.GIT_MERGER)],
-                                ['提交人', displayOr(env.GIT_AUTHOR)],
-                                ['版本', shortSha()],
-                                ['说明', env.GIT_SUBJECT],
-                            ],
-                            tip     : '正式发布完成。',
-                            atKeys  : prSubmitter(),
-                        ])
+                        unstashComposeForDeploy()
+                        runHook(cfg, 'beforeProdDeploy')
+                        imageDeploy(img, 'prod')
+                        runHook(cfg, 'afterProdDeploy')
+                        env.CD_PROD_DEPLOYED = 'true'
+                        // 配了备用环境时，等备用跑完再发一条包含两者的通知
+                        if (!env.CD_BACKUP_TARGET) {
+                            cdNotify('prodDeployed', [credentialId: dingtalkCredential, project: projectName])
+                        }
+                    }
+                }
+            }
+
+            // —— 备用生产：正式成功后自动跟随；失败只告警，不阻塞发布 ——
+            stage('部署备用服') {
+                when {
+                    expression {
+                        return env.SKIP_DEPLOY != 'true' &&
+                            env.CD_VERIFY_OK == 'true' &&
+                            env.CD_TRACK == 'prod' &&
+                            env.CD_PROD_DEPLOYED == 'true' &&
+                            env.CD_BACKUP_TARGET
+                    }
+                }
+                agent { label "${deployLabel}" }
+                options { timeout(time: 30, unit: 'MINUTES') }
+                steps {
+                    script {
+                        catchError(buildResult: 'UNSTABLE', stageResult: 'FAILURE') {
+                            env.CD_DEPLOY_TARGET = env.CD_BACKUP_TARGET
+                            env.CD_ENV_LABEL = '备用'
+                            unstashComposeForDeploy()
+                            runHook(cfg, 'beforeBackupDeploy')
+                            imageDeploy(img, 'backup')
+                            runHook(cfg, 'afterBackupDeploy')
+                            env.CD_BACKUP_DEPLOYED = 'true'
+                        }
+                        echo (env.CD_BACKUP_DEPLOYED == 'true'
+                            ? "CD BACKUP OK " + env.CD_BACKUP_TARGET + " image=" + env.CD_BACKUP_IMAGE
+                            : "CD BACKUP FAILED " + env.CD_BACKUP_TARGET + "（正式已发布，请人工补发备用）")
+                        cdNotify('prodDeployed', [credentialId: dingtalkCredential, project: projectName])
                     }
                 }
             }
@@ -435,30 +484,9 @@ build=${env.BUILD_NUMBER}
             failure {
                 script {
                     echo "CD FAILED sha=${env.GIT_SHA} track=${env.CD_TRACK}"
-                    node(deployLabel) {
-                        def envName = env.CD_ENV_LABEL == '正式' ? '正式服' : (env.CD_ENV_LABEL == '测试' ? '测试服' : '验证')
-                        def publisher = displayOr(env.CD_PROD_APPROVER) ?: displayOr(env.GIT_MERGER) ?: displayOr(env.GIT_AUTHOR) ?: displayOr(env.STARTER, '未知')
-                        try {
-                            notifyDingCard(dingtalkCredential, projectName, [
-                                result  : 'fail',
-                                envName : envName,
-                                headline: envName == '验证' ? '验证失败，还没有部署' : "${envName}部署失败",
-                                who     : publisher,
-                                whoLabel: env.CD_PROD_APPROVER ? '发布人' : '提交人',
-                                rows    : [
-                                    ['分支', env.CD_BRANCH ?: env.GIT_BRANCH_NAME ?: ''],
-                                    ['提交人', displayOr(env.GIT_AUTHOR)],
-                                    ['合并人', displayOr(env.GIT_MERGER)],
-                                    ['正式发布', displayOr(env.CD_PROD_APPROVER)],
-                                    ['版本', shortSha()],
-                                    ['说明', env.GIT_SUBJECT],
-                                ],
-                                tip     : '镜像会回滚。数据库迁移不会自动撤销。',
-                                atKeys  : prSubmitter(),
-                            ])
-                        } catch (err) {
-                            echo "dingtalk failure notify skipped: ${err}"
-                        }
+                    node("${deployLabel}") {
+                        // 文案模板统一在 vars/cdNotify.groovy
+                        cdNotify('failure', [credentialId: dingtalkCredential, project: projectName])
                     }
                 }
             }
@@ -467,29 +495,8 @@ build=${env.BUILD_NUMBER}
                     if (env.SKIP_DEPLOY == 'true') {
                         return
                     }
-                    node(deployLabel) {
-                        def phase = env.CD_TEST_DEPLOYED == 'true' ? '正式发布' : '部署'
-                        def envName = env.CD_ENV_LABEL == '正式' ? '正式服' : '测试服'
-                        try {
-                            notifyDingCard(dingtalkCredential, projectName, [
-                                result  : 'cancel',
-                                envName : envName,
-                                headline: "已取消，停在${phase}，没有继续发布",
-                                who     : displayOr(env.STARTER, 'GitHub/系统'),
-                                whoLabel: '发起人',
-                                rows    : [
-                                    ['分支', env.CD_BRANCH ?: ''],
-                                    ['合并人', displayOr(env.GIT_MERGER)],
-                                    ['提交人', displayOr(env.GIT_AUTHOR)],
-                                    ['版本', shortSha()],
-                                    ['说明', env.GIT_SUBJECT],
-                                ],
-                                tip     : '这次没有发布。需要的话重新跑流水线。',
-                                atKeys  : prSubmitter(),
-                            ])
-                        } catch (err) {
-                            echo "dingtalk abort notify skipped: ${err}"
-                        }
+                    node("${deployLabel}") {
+                        cdNotify('aborted', [credentialId: dingtalkCredential, project: projectName])
                     }
                 }
             }
@@ -691,28 +698,14 @@ def mergePrAndVerify(Map args) {
     def merged = mergePullRequest(args.repo, args.credentialsId, (args.prNumber ?: '').toString(), (args.prodBranch ?: 'master').toString())
     if (merged.ok != true) {
         def reason = (merged.reason ?: 'unknown').toString()
-        notifyDingCard(args.dingtalkCredential, args.projectName, [
-            result  : 'fail',
-            envName : '合并',
-            headline: '合并到 ' + args.prodBranch + ' 失败，未部署',
-            who     : displayOr(env.CD_TEST_APPROVER, '未知'),
-            whoLabel: '测发审批人',
-            rows    : [
-                ['PR', "#${args.prNumber}"],
-                ['分支', args.prodBranch],
-                ['原因', reason],
-                ['版本', shortSha()],
-            ],
-            tip     : '请到 GitHub 看 PR 是否有冲突，处理后可重新构建。',
-            atKeys  : prSubmitter(),
-        ])
+        cdNotify('mergeFailed', [credentialId: args.dingtalkCredential, project: args.projectName, prNumber: args.prNumber, prodBranch: args.prodBranch, reason: reason])
         error("合并 PR #${args.prNumber} 到 ${args.prodBranch} 失败：${reason}")
     }
 
     env.CD_MERGE_SHA = (merged.sha ?: '').toString()
     echo "merged PR #${args.prNumber} -> ${args.prodBranch} commit=${env.CD_MERGE_SHA}"
 
-    if (args.doVerify != false && env.CD_MERGE_SHA) {
+    if (env.CD_MERGE_SHA) {
         goCheckout(
             repo: args.repo,
             credentialsId: args.credentialsId,
@@ -722,20 +715,52 @@ def mergePrAndVerify(Map args) {
         if ((env.GIT_FULL ?: '') != env.CD_MERGE_SHA) {
             error("复验检出异常：期望 ${env.CD_MERGE_SHA}，实际 ${env.GIT_FULL}")
         }
-        echo "复验合并结果 sha=${env.GIT_SHA}（PR 验的是 ${(env.CD_PR_VERIFIED_SHA ?: '').take(7)}，二者不同属正常）"
-        goVerify(
-            checkout: false,
-            checkMigrations: false,
-            test: true,
-            image: args.image,
-            testCmd: args.testCmd,
-            env: args.envVars
-        )
-        currentBuild.description = "PR #${args.prNumber} 已合并 ${env.GIT_SHA}｜测发 ${displayOr(env.CD_TEST_APPROVER, '未知')}｜复验通过"
+        if (args.doVerify != false) {
+            echo "复验合并结果 sha=${env.GIT_SHA}（PR 验的是 ${(env.CD_PR_VERIFIED_SHA ?: '').take(7)}，二者不同属正常）"
+            goVerify(
+                checkout: false,
+                checkMigrations: false,
+                test: true,
+                image: args.image,
+                testCmd: args.testCmd,
+                env: args.envVars
+            )
+            currentBuild.description = "PR #${args.prNumber} 已合并 ${env.GIT_SHA}｜测发 ${displayOr(env.CD_TEST_APPROVER, '未知')}｜复验通过"
+        } else {
+            echo '跳过合并后复验（verifyMergedResult=false）'
+        }
+        // 镜像用合并后的这份代码打：验过的 = 部署的
+        goImageBuild(args.img)
+        if (args.cfg) {
+            goApiDocs(args.cfg)
+        }
+        stashComposeForDeploy(args.img)
     } else {
-        echo '跳过合并后复验（verifyMergedResult=false 或无 merge sha）'
+        error('没有拿到合并提交，不能打镜像')
     }
     env.CD_MERGED_VERIFY_OK = 'true'
+}
+
+/** 业务仓 compose 跟代码走；部署 agent 往往不是构建节点，必须先 stash 再 unstash。 */
+def stashComposeForDeploy(Map img) {
+    def cf = (img?.envs?.test?.deploy?.composeFile ?: img?.envs?.prod?.deploy?.composeFile ?: '').toString()
+    if (!cf) {
+        env.CD_COMPOSE_STASHED = 'false'
+        return
+    }
+    if (!fileExists(cf)) {
+        error("业务仓缺少 compose：${cf}（deploy.composeFile）")
+    }
+    stash name: 'go-image-compose', includes: cf
+    env.CD_COMPOSE_STASHED = 'true'
+    echo "stashed compose for deploy agents: ${cf}"
+}
+
+def unstashComposeForDeploy() {
+    if (env.CD_COMPOSE_STASHED == 'true') {
+        unstash 'go-image-compose'
+        echo 'unstashed compose onto deploy agent'
+    }
 }
 
 def mergePullRequest(String repo, String credentialsId, String prNumber, String prodBranch) {
@@ -840,60 +865,13 @@ def githubSlug(String repo) {
     return matcher.group(1) + '/' + matcher.group(2)
 }
 
-def runDeploy(String deployHost, String projectName, String apifoxCredential, String dingtalkCredential, String registryCredential, boolean isProd) {
-    env.DEPLOY_HOST = deployHost
-    env.CD_OPS_CMD = isProd ? 'deploy-prod' : 'deploy'
-    echo "runDeploy project=${projectName} isProd=${isProd} cmd=${env.CD_OPS_CMD} target=${env.CD_DEPLOY_TARGET} host=${deployHost}"
-    withCredentials([
-        string(credentialsId: apifoxCredential, variable: 'APIFOX_TOKEN'),
-        string(credentialsId: dingtalkCredential, variable: 'DINGTALK_WEBHOOK'),
-        usernamePassword(credentialsId: registryCredential, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')
-    ]) {
-        // 单引号 sh：避免 Groovy 解析 bash 的 ${VAR:-}
-        // test → jenkins-ops deploy；prod → deploy-prod（155 跳板 SSH 到 deploy@prod:8722）
-        sh '''
-            set +x
-            set -euo pipefail
-            echo "deploy track=$CD_TRACK cmd=$CD_OPS_CMD target=$CD_DEPLOY_TARGET sha=$GIT_SHA host=$DEPLOY_HOST"
-            umask 077
-            envfile=$(mktemp)
-            trap 'rm -f "$envfile"' EXIT
-            # 只传 jenkins-ops 白名单字段（多传会 rejected field）
-            printf 'GIT_SHA=%s
-GIT_FULL=%s
-APIFOX_TOKEN=%s
-DINGTALK_WEBHOOK=%s
-REGISTRY_USER=%s
-REGISTRY_PASSWORD=%s
-BUILD_URL=%s
-' \
-              "$GIT_SHA" "$GIT_FULL" "${APIFOX_TOKEN:-}" "$DINGTALK_WEBHOOK" "$REGISTRY_USER" "$REGISTRY_PASSWORD" "${BUILD_URL:-}" > "$envfile"
-            ssh -i /home/jenkins/agent/ops-key \
-              -o IdentitiesOnly=yes \
-              -o StrictHostKeyChecking=yes \
-              -o UserKnownHostsFile=/home/jenkins/agent/ops-known_hosts \
-              "jenkins-ops@${DEPLOY_HOST}" "$CD_OPS_CMD" < "$envfile"
-        '''
+def runHook(Map cfg, String name) {
+    if (cfg.hooks instanceof Map && cfg.hooks[name] instanceof Closure) {
+        cfg.hooks[name].call()
     }
 }
 
-/** 代码发布卡片。版式在 dingCard 里，这里只补上项目名和凭证。 */
-def notifyDingCard(String credentialId, String projectName, Map opts) {
-    def card = [:]
-    card.putAll(opts ?: [:])
-    card.credentialId = credentialId
-    card.project = projectName
-    dingCard(card)
-}
-
-/** 只提醒提交这个改动的开发。合并人、审批人不艾特。 */
-def prSubmitter() {
-    def author = (env.GIT_AUTHOR ?: '').toString().trim()
-    if (!author || author.contains('github-actions')) {
-        return []
-    }
-    return [author]
-}
+// 钉钉通知：文案在 vars/cdNotify.groovy，版式在 vars/dingCard.groovy。所有 CD 流水线共用，勿在此另写。
 
 def shortSha() {
     def sha = (env.GIT_SHA ?: '').toString().trim()
@@ -983,7 +961,30 @@ def permittedReleasers() {
 
 /** 拥有正式环境发布权限的账号。测试发布权限不包含在内。 */
 def permittedProdReleasers() {
-    return releaserList(env.PROD_RELEASERS)
+    def base = releaserList(env.PROD_RELEASERS)
+    def ids = (base ? base.split(',').toList() : []) + prodRoleUsers()
+    return ids.unique().join(',')
+}
+
+/** 角色里有「发布正式服」权限、且范围包含本任务的用户，也允许点发布。 */
+@NonCPS
+def prodRoleUsers() {
+    def out = []
+    try {
+        def s = jenkins.model.Jenkins.get().authorizationStrategy
+        def m = s.getRoleMap(com.synopsys.arc.jenkins.plugins.rolestrategy.RoleType.Project)
+        def job = (env.JOB_NAME ?: '').toString()
+        m.getRoles().each { r ->
+            if (r.permissions.any { it.id == 'hudson.model.Item.ProdRelease' } && r.pattern.matcher(job).matches()) {
+                m.getSidsForRole(r.name).each { sid ->
+                    def v = sid?.toString()
+                    if (v && v != 'authenticated' && v != 'anonymous') { out << v }
+                }
+            }
+        }
+    } catch (Throwable ignored) {
+    }
+    return out
 }
 
 def releaserList(Object raw) {

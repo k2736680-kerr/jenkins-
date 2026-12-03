@@ -1,5 +1,7 @@
 @Library('jenkins-library@master') _
 
+properties([parameters(phpParams(testBranch: 'test', prodBranch: 'master'))])
+
 // fusionhub（PHP 标准模板，共享库 78be2a5）：业务仓根 Dockerfile（ARG TARGETARCH）+ docker/（compose / health.txt / conf）
 
 phpCdPipeline(
