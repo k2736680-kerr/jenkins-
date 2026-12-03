@@ -50,7 +50,11 @@ secrets/           # gitignore：servers.env、jenkins.env 等
 
 - **Git 署名（硬性）**：代用户提交（业务仓、共享库 mirror、本仓 `jenkins-`）一律  
   `git -c user.name='kerr' -c user.email='kerr@moyoung.com' commit ...`  
-  **禁止**自造署名：`kerr-ai`、`jenkins-ci`、`jenkins-bot`、`ci@local`、`r18-patch`、`root` 等。Jenkins 会按提交作者自动建用户；乱署名会堆出一堆无人认领账号。
+  **禁止**自造署名：`kerr-ai`、`kiro`、`r18`、`r18-patch`、`jenkins-ci`、`jenkins-bot`、`jenkins-lib`、`go-image-*`、`ops`、`ci@local`、`kerr@local`、`root` 等。邮箱只用 `kerr@moyoung.com`（`kerr@kerrdeMac-mini.local`、`*@local` 都不行）。
+  - 本仓 `jenkins-` 已设仓库级 `user.name=kerr`、`user.email=kerr@moyoung.com`。共享库 mirror **不设**默认署名（别人的提交不能冒用 kerr），每次显式写 `-c`。
+  - 共享库 mirror 有 `.mailmap`（`5789c3b`）：把历史上 AI 用过的署名显示成 kerr。新增乱署名不要往里补，直接用对的名字。`root <root@szp-01.localdomain>` 来源不明（10.0.10.5 上用 root 提交的），不映射。
+  - Jenkins 按提交作者认人（2026-12-03 设置）：Git 插件「按邮箱建账号」+「同邮箱用已有账号」都开。提交邮箱等于某人 Jenkins 资料里的邮箱，就算到这个人头上；对不上会新建一个以邮箱为名的账号。已配：kerr=`kerr@moyoung.com`、Frank=`gump.zeng@gmail.com`、陈飞扬=`chenfeiyang77@qq.com`。新同事的提交邮箱在他的 Jenkins 资料「邮箱」里填上，就不会多出账号。
+  - 多出的没人登录、没分配角色的账号可以删（2026-12-03 删了 noreply、root、chenfeiyang77、gump.zeng、joel、sherry；备份 155 `/home/hadoop/jenkins-job-backup/users-bak-20261203.tgz`）。joel、sherry、GitHub 网页合并（noreply）、root 的提交再进构建时还会出现。
 - **禁止**未经书面方案与用户确认：改 Jenkins 权限、新建 Job、执行全量上线。
 - **禁止**在 AGENTS/README/提交里写明文密码、token、webhook。
 - 凭据只引用文件名：`secrets/servers.env`、`secrets/jenkins.env`；SSH 钥在 `~/AutoTestTools/Secrets/Ssh/`（本机，不进 git）。
