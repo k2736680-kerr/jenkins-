@@ -25,13 +25,28 @@
 - 项目换 Go 版本（改了 `ARG GO_IMAGE`）或换基础镜像；
 - 构建报「拉不到镜像」「exec format error」。
 
-## 3. 2026-12-03 实查（补齐前）
+## 3. 2026-12-03 实查
 
-| worker | 镜像加速 | 本地 golang |
+检查脚本：`shared/jenkins-init/worker-baseline-check.sh`。
+
+补齐前：
+
+| worker | registry-mirrors | 缺的镜像 |
 |---|---|---|
-| 02 | daocloud | 1.25、1.26、1.27.4 |
-| 03 | daocloud、1ms | 1.26、1.27.4 |
-| 04 | **无** | 1.27.4 |
-| 05 | daocloud、dockerproxy、1panel、1ms | 1.26、1.27.4 |
+| 02 | daocloud | `golang:1.26.1`、go-runtime arm64、php-runtime 8.5-fpm-nginx amd64 |
+| 03 | daocloud、1ms | `golang:1.26.1`、go-runtime arm64、php-runtime 8.5-fpm-nginx amd64 / arm64 |
+| 04 | 无 | `golang:1.26.1`、go-runtime amd64 / arm64 |
+| 05 | daocloud、dockerproxy、1panel、1ms | `golang:1.26.1` |
 
-4 台都没有 `golang:1.26.1`。补齐后把检查输出写到这里。
+buildx、qemu-user-static、binfmt-support、curl、git、sha256sum、gzip、tar 补前就是齐的。`golang:1.27.4` 补前 4 台都有。
+
+补齐：02/03/04 的 `registry-mirrors` 改成和 05 同一份（改前备份 `/etc/docker/daemon.json.bak-20261203`）。当时没有在跑的构建，重启了这 3 台的 docker。jenkins-agent 的重启策略是 always，重启后 4 台 agent 都在线。缺的镜像已拉到本地。
+
+补齐后 4 台每一项都是 OK。镜像加速列表都是：
+
+```text
+https://docker.m.daocloud.io
+https://dockerproxy.net
+https://docker.1panel.live
+https://docker.1ms.run
+```
