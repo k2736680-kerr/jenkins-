@@ -406,7 +406,11 @@ class MartechGithubHookFilter implements Filter {
     }
 
     private Proxy githubProxy() {
-        def raw = System.getenv('HTTPS_PROXY') ?: System.getenv('https_proxy') ?: System.getenv('HTTP_PROXY') ?: 'http://10.0.30.155:17887'
+        // 没配 HTTPS_PROXY/HTTP_PROXY 就直连，不再兜底 155:17887（代理已去掉）。
+        def raw = (System.getenv('HTTPS_PROXY') ?: System.getenv('https_proxy') ?: System.getenv('HTTP_PROXY') ?: '').toString().trim()
+        if (!raw) {
+            return Proxy.NO_PROXY
+        }
         def matcher = (raw =~ /https?:\/\/([^:\/]+):(\d+)/)
         if (!matcher.find()) {
             return Proxy.NO_PROXY
