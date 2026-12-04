@@ -56,6 +56,7 @@ secrets/           # gitignore：servers.env、jenkins.env 等
   - Jenkins 按提交作者认人（2026-12-03 设置）：Git 插件「按邮箱建账号」+「同邮箱用已有账号」都开。提交邮箱等于某人 Jenkins 资料里的邮箱，就算到这个人头上；对不上会新建一个以邮箱为名的账号。已配：kerr=`kerr@moyoung.com`、Frank=`gump.zeng@gmail.com`、陈飞扬=`chenfeiyang77@qq.com`。新同事的提交邮箱在他的 Jenkins 资料「邮箱」里填上，就不会多出账号。
   - 多出的没人登录、没分配角色的账号可以删（2026-12-03 删了 noreply、root、chenfeiyang77、gump.zeng、joel、sherry；备份 155 `/home/hadoop/jenkins-job-backup/users-bak-20261203.tgz`）。joel、sherry、GitHub 网页合并（noreply）、root 的提交再进构建时还会出现。
 - **禁止**未经书面方案与用户确认：改 Jenkins 权限、新建 Job、执行全量上线。
+- **Jenkins 账号（硬性）**：建任务、触发构建、调 API 一律用 kerr（`secrets/jenkins.env` 的 `JENKINS_USER` + `JENKINS_API_TOKEN`），构建记录要显示 kerr。**不用 admin**，**不新建 Jenkins 用户**。kerr 做不了的（脚本控制台等）停下告诉用户。
 - **禁止**在 AGENTS/README/提交里写明文密码、token、webhook。
 - 凭据只引用文件名：`secrets/servers.env`、`secrets/jenkins.env`；SSH 钥在 `~/AutoTestTools/Secrets/Ssh/`（本机，不进 git）。
 - vega-api：**已归档可用**。镜像内编译；compose 在业务仓 `docker/`，容器 `vega-api-app` / `vega-api-cleaner`；正式 **`10.0.10.5:8090`**（系统 Docker，非 rootless）；`testConfirm: false`（test 自动部署测服）；钉钉开。升 Go 改 Dockerfile `ARG GO_IMAGE`。自动触发需仓上配 webhook（见接入方案 §1）；未配则手工构建。**不要**本地 load 绕过仓库；`publishPort` 勿写回 `19999`。
