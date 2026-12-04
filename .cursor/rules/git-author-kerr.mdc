@@ -1,0 +1,15 @@
+---
+description: All agent git commits must use kerr identity; never invent authors
+alwaysApply: true
+---
+
+# Git 署名只用 kerr
+
+代用户提交（业务仓、共享库 mirror、本仓）必须：
+
+```bash
+git -c user.name='kerr' -c user.email='kerr@moyoung.com' commit ...
+```
+
+禁止自造：`kerr-ai`、`jenkins-ci`、`jenkins-bot`、`ci@local`、`r18-patch`、`root` 等。  
+Jenkins 会按 git 作者自动建用户；乱署名会堆无人认领账号。

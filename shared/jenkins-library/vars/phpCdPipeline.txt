@@ -1,42 +1,45 @@
-PHP CI/CD（单任务）。
+PHP CI/CD（单任务），骨架与 goCdPipeline 一致。
 
-CI 检查项与 phpPipeline 完全相同（都走 phpSettings 默认）：
+CI（phpSettings 默认检查项，与 phpPipeline 相同）：
 1. composer install
-2. composer audit（可 composerAudit:false 跳过）
+2. composer audit（composerAudit=false 跳过）
 3. php -l
-4. phpunit（优先 Unit）
-5. 静态分析（有工具才跑）
+4. phpunit（优先 Unit suite）
+5. 静态分析（有 phpstan/psalm/analyse 才跑）
 
-分支约定（Jenkinsfile 配置）：
-  testBranch（如 test）→ CI 通过后自动部署测试服
-  prodBranch（如 release）→ 先部署测试服验收，再审批后部署正式服；enableProd=false 时该分支只跑 CI
+CD：
+- 业务仓根 Dockerfile 打镜像，tag <git-sha7>-<arch>；仓库里已有该 tag 则跳过构建
+- 部署由 resources/deploy.sh 完成：渲染 compose → 上传 → pull → compose up → 按 health.txt 验收 → 失败回滚上一版镜像
+- 目标机只做 pull + compose up，不检出代码、不编译
 
-deployMode=image（默认）：
-  build/push 火山镜像 → SSH 到 deploy@主机 → compose up
-  发布账号 deploy（docker 组、无 sudo）
-  /data/stacks/<svc>/  Compose + .env(600) + current-image(600)
-  /data/volumes/<svc>/ 持久数据（按容器 uid，不用 777）
-  /data/logs/<svc>/    业务 / Nginx 日志
-  Nginx + PHP-FPM 分容器，代码进镜像，FPM 9000 不对外
-  数据库不进应用容器。连接写在 /data/stacks/<svc>/.env（600，属主 deploy）。
-  migrate=true 时，切容器前用新镜像执行 migrateCmd（默认 php artisan migrate --force）。
-  迁表失败不替换正在跑的容器。健康检查失败只回滚镜像，不回滚表。
-  成功、失败、取消都会发钉钉。成功卡片写明迁表是否执行；失败卡片带构建日志里的原因。
-  配了反代端口（deployHealthPort）时，应用端口和反代端口都要通才算发布成功。
+业务仓约定（PHP 标准模板）：
+  Dockerfile                       ARG TARGETARCH 选基础镜像，一份文件打 amd64/arm64
+  docker/docker-compose.yaml       占位符版：__IMAGE__ __IMAGE_TAG__ __PUBLISH_PORT__
+                                   __STACK__ __ENV_FILE__ __VOLUME_ROOT__
+  docker/health.txt                发布后验收清单：容器名|http|端口|路径|状态码，或 容器名|running
+  docker/*.conf                    每次发布覆盖到 /data/stacks/<project>/
+  /data/stacks/<project>/          只放 .env(600)、current-image、docker-compose.override.yaml
 
-正式服（enableProd=true）：
-  参数 prodHost / prodSshCredential / prodPublishPort / prodHealthHost 等与测试机分离。
-  prodImagePlatform（如 linux/arm64）与测试机不同时，会重打带后缀的镜像（:sha-linux-arm64），避免架构跑混。
-  同平台才复用测发镜像。不改测试机反代容器。
-  审批人读 PROD_RELEASERS，缺省 admin（与 Role Strategy 的 prod-release 一致）。
-  跨架构构建：在宿主机原生 arch 预装 vendor（prefer-dist），再以 PREBUILT_VENDOR=1
-  打目标架构镜像，绕开 qemu 下 composer/GitHub 超时；仍需 qemu/binfmt 或 buildx 跑 apt/PHP。
+参数：
+projectName           应用名，决定默认 stackDir / volumeRoot / 容器命名
+repo / credentialsId  仓库与拉代码凭据
+testBranch            测试分支，默认 test：CI 通过后自动部署测试服
+prodBranch            正式分支，默认 main：先部署测试服验收，审批后发正式服
+enableProd            true 才走正式发布
+testConfirm           测试分支部署前是否要人工确认
+imageRepo             镜像仓库，必填
+registryCredential    仓库凭据，默认 volcengine-registry
+deploy.composeFile    业务仓 compose，必填
+deploy.configDir      业务仓配置目录，默认 docker（目录内除 compose/override/README/health.txt 外全部同步）
+deploy.healthFile     验收清单，默认 <configDir>/health.txt
+deploy.healthWaitSec  验收超时秒数，默认 180
+deploy.keepImages     目标机保留镜像数，默认 3
+test / prod / backup  每个环境：target、host、sshCredential、sshUser、sshPort、platform、
+                      publishPort、stackDir、envFile、volumeRoot、migrate、migrateCmd
 
-deployMode=htdocs：旧挂载路径（不推荐）。
+migrate=true 时，切容器前用新镜像跑 migrateCmd（默认 php artisan migrate --force）；
+迁表失败不替换正在跑的容器，健康检查失败只回滚镜像、不回滚表。
 
-常用参数：projectName / testBranch / prodBranch / enableProd
-deployHost / deploySshCredential / deploySshUser / envFile / migrate / migrateCmd
-prodHost / prodSshCredential / prodPublishPort / prodHealthHost / prodMigrate
-imageRepo / registryCredential / publishPort / dockerfileDir
+备用服（backup）复用正式镜像，要求与正式同架构；失败只把构建标成 UNSTABLE，不回退正式服。
 
-只要 CI 请用 phpPipeline。
+只用 CI 请用 phpPipeline。

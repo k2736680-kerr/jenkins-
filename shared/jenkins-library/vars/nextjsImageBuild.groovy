@@ -85,6 +85,8 @@ def imageExists(Map e, String image) {
         withEnv(["REG_HOST=${e.registryHost}", "IMG=${image}"]) {
             def rc = sh(returnStatus: true, script: '''
                 set +x
+                export DOCKER_CONFIG="$(mktemp -d)"
+                trap 'rm -rf "$DOCKER_CONFIG"' EXIT
                 printf '%s' "$REGISTRY_PASSWORD" | docker login "$REG_HOST" --username "$REGISTRY_USER" --password-stdin >/dev/null 2>&1 || true
                 docker manifest inspect "$IMG" >/dev/null 2>&1
             ''')
@@ -100,6 +102,11 @@ def buildOne(Map e, String image) {
         error("找不到业务仓 Dockerfile：${b.dockerfile ?: 'Dockerfile'}")
     }
     def extraArgs = []
+    def shortSha = (env.GIT_SHA ?: '').toString().trim()
+    if (shortSha.length() > 7) { shortSha = shortSha.substring(0, 7) }
+    if (shortSha) {
+        extraArgs << "--build-arg=GIT_SHA=${shortSha}".toString()
+    }
     if (b.buildArgs instanceof Map) {
         b.buildArgs.each { k, v ->
             if (k && v != null && v.toString().trim()) {
@@ -116,6 +123,7 @@ def buildOne(Map e, String image) {
             sh '''
                 set -eo pipefail
                 EXTRA_BUILD_ARGS="${EXTRA_BUILD_ARGS:-}"
+                export DOCKER_CONFIG="$(mktemp -d)"
                 BUILDX_BIN=""
                 for c in \
                   /usr/local/lib/docker/cli-plugins/docker-buildx \
@@ -128,6 +136,8 @@ def buildOne(Map e, String image) {
                   echo "ERROR: docker-buildx not found (need multi-arch BuildKit)" >&2
                   exit 1
                 fi
+                mkdir -p "$DOCKER_CONFIG/cli-plugins"
+                ln -sfn "$BUILDX_BIN" "$DOCKER_CONFIG/cli-plugins/docker-buildx"
                 retry_cmd() {
                   label=$1; max=$2; base=$3; shift 3
                   [ "${1-}" = "--" ] && shift
@@ -147,7 +157,7 @@ def buildOne(Map e, String image) {
                 docker_login_one() {
                   printf '%s' "$REGISTRY_PASSWORD" | docker login "$1" --username "$REGISTRY_USER" --password-stdin >/dev/null
                 }
-                trap 'docker logout "$REGISTRY_HOST" >/dev/null 2>&1 || true' EXIT
+                trap 'docker logout "$REGISTRY_HOST" >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
                 retry_cmd "docker login $REGISTRY_HOST" 5 5 -- docker_login_one "$REGISTRY_HOST"
                 echo "buildx build ${IMAGE} platform=${PLATFORM} -f ${DOCKERFILE} ${EXTRA_BUILD_ARGS}"
                 # shellcheck disable=SC2086
@@ -167,6 +177,8 @@ def retagPush(Map e, String from, String to) {
         withEnv(["FROM_IMAGE=${from}", "TO_IMAGE=${to}", "REGISTRY_HOST=${e.registryHost}"]) {
             sh '''
                 set -euo pipefail
+                export DOCKER_CONFIG="$(mktemp -d)"
+                trap 'docker logout "$REGISTRY_HOST" >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
                 printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" --username "$REGISTRY_USER" --password-stdin >/dev/null
                 docker tag "$FROM_IMAGE" "$TO_IMAGE"
                 docker push "$TO_IMAGE"

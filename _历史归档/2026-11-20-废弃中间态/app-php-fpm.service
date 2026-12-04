@@ -1,2 +1,0 @@
-# 已废弃（r18）：正式机 rootless 上 systemd 不可用，改用 supervisor。
-# 见 supervisord.conf + fatal-watchdog。

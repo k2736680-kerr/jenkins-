@@ -17,3 +17,6 @@ secrets/
 
 # local scratch / probe scripts — never commit
 _work/
+
+# macOS
+.DS_Store

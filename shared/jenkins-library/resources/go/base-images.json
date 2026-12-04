@@ -1,0 +1,5 @@
+{
+  "registry": "moyoung-cn-guangzhou.cr.volces.com/service",
+  "goBuild": "{registry}/go-build:1.27-r1",
+  "runtime": "{registry}/go-runtime:alpine3.20-r4-{arch}"
+}

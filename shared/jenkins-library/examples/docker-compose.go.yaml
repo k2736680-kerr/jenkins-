@@ -1,0 +1,14 @@
+# Go 范本片段：每个跑本项目镜像的服务都要有 SERVICE_VERSION
+name: __NAME__
+
+services:
+  app:
+    image: __IMAGE__
+    container_name: __NAME__-app
+    restart: unless-stopped
+    env_file:
+      - __STACK_DIR__/.env
+    environment:
+      SERVICE_VERSION: "__GIT_SHA__"
+    ports:
+      - "__PUBLISH_PORT__:8080"

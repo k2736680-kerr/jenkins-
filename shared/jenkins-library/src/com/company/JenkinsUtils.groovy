@@ -36,7 +36,7 @@ class JenkinsUtils implements Serializable {
             throw new IllegalArgumentException('testCmd 不能为空')
         }
         def envPairs = ["GO_IMAGE=${name}", "TEST_CMD=${testCmd}"]
-        def flags = ['-e HTTP_PROXY', '-e HTTPS_PROXY', '-e NO_PROXY', '-e TEST_CMD']
+        def flags = ['-e TEST_CMD']
         if (extraEnv != null) {
             for (def entry : extraEnv.entrySet()) {
                 def key = entry.key.toString()

@@ -12,7 +12,7 @@ repo              仓库地址。不填则使用任务自己的 SCM。
 branch            分支，默认 test。任务参数 BRANCH 会覆盖这个默认值；这里写了 branch 时以这里为准。
 credentialsId     拉代码凭据，默认 github-token。
 headSha           按提交号检出。不填时读任务参数 HEAD_SHA。
-image             Go 镜像。不传时读环境变量 GO_IMAGE，再没有则用 golang:1.26。不能低于该仓库 go.mod。
+image             Go 镜像。不传时读业务仓 Dockerfile 的 ARG GO_IMAGE（与正式构建同一版本）。
 testCmd           容器内命令。不传时读环境变量 TEST_CMD，再没有则用 make test-ci。
 env               额外环境变量。未传时读 GOPROXY、SERVICES_COVER_MIN、HANDLERS_COVER_MIN、MIDDLEWARE_COVER_MIN。GOPROXY 仍为空则用 https://goproxy.cn,direct。
 checkMigrations   true 时，仅 PR 构建跑 .github/scripts/validate-new-migrations.sh。

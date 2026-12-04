@@ -1,0 +1,56 @@
+// Jenkins 任务 moyoung-service/vega-api 的流水线脚本快照（2026-12-04 从 155 读取）。改线上以 Jenkins 为准。
+@Library('jenkins-library@master') _
+
+properties([parameters(goParams(testBranch: 'test', prodBranch: 'main'))])
+
+goCdPipeline(
+    projectName         : 'vega-api',
+    repo                : 'git@github.com:mario-moyoung/vega-api.git',
+    credentialsId       : 'git-mario',
+    testBranch          : 'test',
+    prodBranch          : 'main',
+    requireAiReview     : false,
+    testConfirm         : false,
+
+    testCmd             : 'go mod verify && go vet ./... && go test -race -count=1 ./... && go build ./...',
+    checkMigrations     : false,
+    env                 : [
+        GOPROXY     : 'https://goproxy.cn,direct',
+    ],
+    dingtalkCredential  : 'dingtalk-webhook',
+    registryCredential  : 'volcengine-registry',
+
+    imageRepo           : 'moyoung-cn-guangzhou.cr.volces.com/service/vega-api',
+    build               : [
+        // 无 binaries → 整份 Dockerfile 多阶段；Go 版本看 Dockerfile ARG GO_IMAGE
+        dockerfile            : 'Dockerfile',
+        goImageFromDockerfile : true,  // 不传 GO_IMAGE，避免盖掉 Dockerfile
+        entry                 : 'vega-api',   // compare 从镜像拷 /app/vega-api
+    ],
+
+    test                : [ target: 'test-214', host: '10.0.80.214', sshCredential: 'vega-test-ssh',
+                            publishPort: '8181', platform: 'linux/amd64' ],
+    prod                : [ target: 'prod-5',  host: '10.0.10.5',  sshCredential: 'prod-deploy-ssh',
+                            publishPort: '8090', platform: 'linux/arm64' ],
+
+    // 备用生产（Mac mini）：正式发布成功后自动跟随；失败只告警
+    backup              : [ target: 'backup-mini', host: '113.105.118.50',
+                            sshPort: '22000', sshUser: 'mario', sshCredential: 'prod-deploy-ssh',
+                            stackDir: '/Users/mario/docker/vega-api',
+                            publishPort: '8090', platform: 'linux/arm64' ],
+
+    deploy              : [
+        containerPort : '8080',
+        // 业务仓的 docker/docker-compose.yaml；镜像名、端口、栈目录由流水线注入
+        composeFile   : 'docker/docker-compose.yaml',
+        services      : [
+            [ name: 'app',
+              container: 'vega-api-app',
+              health: [type: 'http', path: '/healthz', ok: [200]] ],
+            [ name: 'cleaner',
+              container: 'vega-api-cleaner',
+              health: [type: 'running'] ],
+        ],
+        healthWaitSec : 120,
+    ],
+)

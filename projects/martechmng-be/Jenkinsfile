@@ -1,3 +1,4 @@
+// Jenkins 任务 ad-products/martechmng-be-ci 的流水线脚本快照（2026-12-04 从 155 读取）。改线上以 Jenkins 为准。
 @Library('jenkins-library@master') _
 
 // martechmng-be：和其他项目同一套（2026-12-02 统一）。
@@ -153,4 +154,3 @@ goCdPipeline(
         commitMessage : 'chore: update swagger docs',
     ],
 )
-

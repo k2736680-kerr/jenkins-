@@ -61,7 +61,11 @@ def call(Map cfg = [:]) {
                         env.CD_TEST_TARGET = img.envs.test.target
                         env.CD_PROD_TARGET = img.envs.prod.target
                         env.CD_BACKUP_TARGET = img.envs.backup?.target ?: ''
-                        if (branchName == prodBranch) {
+                        if (!enableProd && branchName == prodBranch) {
+                            echo "enableProd=false：本任务只发 testBranch（${testBranch}），${branchName} 不处理"
+                            currentBuild.result = 'NOT_BUILT'
+                            return
+                        } else if (branchName == prodBranch) {
                             env.CD_TRACK = 'prod'
                             env.CD_ENV_LABEL = '正式分支'
                         } else if (branchName == testBranch) {

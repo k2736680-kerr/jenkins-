@@ -1,0 +1,18 @@
+# 显示用：把 AI 会话和临时脚本用过的署名统一显示成 kerr（负责人）。
+# 规则见 jenkins- 仓 shared/docs/所有项目通用规则.md「提交署名」。
+# 只改 git log / shortlog 的显示，不改历史。root@szp-01 来源不明，不映射。
+kerr <kerr@moyoung.com> <ci@local>
+kerr <kerr@moyoung.com> <jenkins@local>
+kerr <kerr@moyoung.com> <jenkins-bot@local>
+kerr <kerr@moyoung.com> <ops@local>
+kerr <kerr@moyoung.com> <ops@moyoung.local>
+kerr <kerr@moyoung.com> <ops@moyoung.com>
+kerr <kerr@moyoung.com> <jenkins-r18@local>
+kerr <kerr@moyoung.com> <r18@local>
+kerr <kerr@moyoung.com> <kerr@local>
+kerr <kerr@moyoung.com> <noreply@localhost>
+kerr <kerr@moyoung.com> <kiro@local>
+kerr <kerr@moyoung.com> <kerr-ai@local>
+kerr <kerr@moyoung.com> <jenkins-migrate@local>
+kerr <kerr@moyoung.com> <jenkins-library@local>
+kerr <kerr@moyoung.com> <k2736680@gmail.com>

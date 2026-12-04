@@ -1,0 +1,47 @@
+// Jenkins 任务 moyoung-service/moy-requestly 的流水线脚本快照（2026-12-04 从 155 读取）。改线上以 Jenkins 为准。
+@Library('jenkins-library@master') _
+
+properties([parameters(nextjsParams(testBranch: 'test', prodBranch: 'main'))])
+
+nextjsCdPipeline(
+    projectName       : 'moy-requestly',
+    repo              : 'git@github.com:mario-moyoung/moy-requestly.git',
+    credentialsId     : 'git-mario',
+    testBranch        : 'test',
+    prodBranch        : 'main',
+    enableProd        : true,
+    requireAiReview   : false,
+    notify            : true,
+    timeoutMinutes    : 120,
+
+    imageRepo         : 'moyoung-cn-guangzhou.cr.volces.com/service/moy-requestly',
+    registryCredential: 'volcengine-registry',
+    dingtalkCredential: 'dingtalk-webhook',
+
+    deploy            : [
+        composeFile  : 'docker/docker-compose.yaml',
+        configDir    : 'docker',
+        healthFile   : 'docker/health.txt',
+        containerPort: '3000',
+        healthWaitSec: '180',
+        keepImages   : '3',
+    ],
+
+    test              : [
+        target       : 'test-214',
+        host         : '10.0.80.214',
+        sshCredential: 'vega-test-ssh',
+        sshUser      : 'deploy',
+        platform     : 'linux/amd64',
+        publishPort  : '18007',
+    ],
+    prod              : [
+        target       : 'prod-5',
+        host         : '10.0.10.5',
+        sshCredential: 'prod-deploy-ssh',
+        sshUser      : 'deploy',
+        platform     : 'linux/arm64',
+        publishPort  : '18007',
+        migrate      : false,
+    ],
+)

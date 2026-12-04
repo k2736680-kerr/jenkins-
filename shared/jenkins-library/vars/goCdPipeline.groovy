@@ -13,6 +13,8 @@
 //      验证 → 自动部署测试服 → 等「发布正式服」→ 正式服
 //
 // 人工卡点：PR 模式两次（开发点测发、有权限的人点正式）；push 模式一次（只听正式）。
+// enableProd 缺省 true（老项目不写，正式阶段照旧）。显式 false：不跑「审批正式」「部署正式服」；
+// 选到 prodBranch 时不构建、不部署，记 NOT_BUILT。
 // 合并用 GitHub API（squash）；复验失败时，若 master 仍停在本次合并提交就自动回退，否则只告警。
 // 正式机权限/账号与目录规范见《服务器目录标准.md》；未提供正式机信息前勿臆造部署账号。
 // 只要验证请用 goPipeline；本入口自带完整 pipeline{}，勿嵌进其他剧本。
@@ -54,6 +56,8 @@ def call(Map cfg = [:]) {
     def testApprovalHours = (cfg.testApprovalHours ?: approvalHours) as int
     // 测试分支部署前是否需要人工确认。默认关闭，按项目用 testConfirm: true 开启。
     def testConfirm = (cfg.testConfirm == true || cfg.testConfirm?.toString() == 'true')
+    // 缺省开启。只有显式 false 才关正式阶段。
+    def enableProd = !(cfg.enableProd == false || cfg.enableProd?.toString() == 'false')
 
     // 固定动作（查看日志 / 健康检查 / 重启）：不进发布流程
     opsAction.record(img, cfg)
@@ -85,11 +89,19 @@ def call(Map cfg = [:]) {
                             headSha: firstText(cfg.headSha, params['HEAD_SHA'])
                         )
 
-                        // 检出后才知道 Dockerfile，CI 镜像在这里补齐（与正式构建同一版本）
+                        // 检出后才知道 Dockerfile，CI 镜像在这里补齐（与正式构建同一版本）。
+                        // 写了 build.dockerfile 就读那份；没写才读仓库根 Dockerfile。
                         if (!resolved.image) {
+                            def dockerFilePath = ''
+                            if (cfg.build instanceof Map) {
+                                dockerFilePath = (cfg.build.dockerfile ?: '').toString().trim()
+                            }
+                            if (!dockerFilePath) {
+                                dockerFilePath = 'Dockerfile'
+                            }
                             def ciImage = ''
-                            if (fileExists('Dockerfile')) {
-                                for (def raw : readFile('Dockerfile').readLines()) {
+                            if (fileExists(dockerFilePath)) {
+                                for (def raw : readFile(dockerFilePath).readLines()) {
                                     def s = raw.trim()
                                     if (s.startsWith('ARG GO_IMAGE=')) {
                                         ciImage = s.substring('ARG GO_IMAGE='.length()).trim()
@@ -98,10 +110,10 @@ def call(Map cfg = [:]) {
                                 }
                             }
                             if (!ciImage) {
-                                error('无法确定 Go 版本：请在业务仓 Dockerfile 里写 ARG GO_IMAGE=golang:<version>')
+                                error("无法确定 Go 版本：${dockerFilePath} 里没有 ARG GO_IMAGE=golang:<version>")
                             }
                             resolved.image = ciImage
-                            echo "CI image from Dockerfile ARG GO_IMAGE: ${ciImage}"
+                            echo "CI image from ${dockerFilePath} ARG GO_IMAGE: ${ciImage}"
                             env.CD_GO_IMAGE = ciImage
                         }
 
@@ -113,7 +125,11 @@ def call(Map cfg = [:]) {
                         env.CD_PR_MODE = prMode ? 'true' : 'false'
                         env.CD_PR_NUMBER = prNumber
                         env.CD_PR_VERIFIED_SHA = env.GIT_FULL ?: ''
-                        if (branchName == prodBranch) {
+                        if (!enableProd && branchName == prodBranch) {
+                            echo "enableProd=false：本任务只发 testBranch（${testBranch}），${branchName} 不处理"
+                            currentBuild.result = 'NOT_BUILT'
+                            return
+                        } else if (branchName == prodBranch) {
                             env.CD_TRACK = 'prod'
                             env.CD_ENV_LABEL = '正式分支'
                         } else if (branchName == testBranch) {
@@ -381,7 +397,8 @@ build=${env.BUILD_NUMBER}
             stage('审批正式') {
                 when {
                     expression {
-                        return env.SKIP_DEPLOY != 'true' &&
+                        return enableProd &&
+                            env.SKIP_DEPLOY != 'true' &&
                             env.CD_VERIFY_OK == 'true' &&
                             env.CD_TRACK == 'prod' &&
                             env.CD_TEST_DEPLOYED == 'true'
@@ -414,7 +431,8 @@ build=${env.BUILD_NUMBER}
             stage('部署正式服') {
                 when {
                     expression {
-                        return env.SKIP_DEPLOY != 'true' &&
+                        return enableProd &&
+                            env.SKIP_DEPLOY != 'true' &&
                             env.CD_VERIFY_OK == 'true' &&
                             env.CD_TRACK == 'prod' &&
                             env.CD_TEST_DEPLOYED == 'true'
@@ -443,7 +461,8 @@ build=${env.BUILD_NUMBER}
             stage('部署备用服') {
                 when {
                     expression {
-                        return env.SKIP_DEPLOY != 'true' &&
+                        return enableProd &&
+                            env.SKIP_DEPLOY != 'true' &&
                             env.CD_VERIFY_OK == 'true' &&
                             env.CD_TRACK == 'prod' &&
                             env.CD_PROD_DEPLOYED == 'true' &&
@@ -620,7 +639,11 @@ def ghGet(String path, String token) {
 
 @NonCPS
 def gateProxy() {
-    def raw = System.getenv('HTTPS_PROXY') ?: System.getenv('https_proxy') ?: System.getenv('HTTP_PROXY') ?: 'http://10.0.30.155:17887'
+    // 没配 HTTPS_PROXY/HTTP_PROXY 就直连，不再兜底 155:17887（代理已去掉）。
+    def raw = (System.getenv('HTTPS_PROXY') ?: System.getenv('https_proxy') ?: System.getenv('HTTP_PROXY') ?: '').toString().trim()
+    if (!raw) {
+        return java.net.Proxy.NO_PROXY
+    }
     def uri = new URI(raw)
     if (!uri.host || uri.port < 0) {
         return java.net.Proxy.NO_PROXY

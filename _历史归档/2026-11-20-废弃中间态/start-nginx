@@ -1,6 +1,0 @@
-#!/usr/bin/env bash
-# 已废弃（r16）：不再使用「php / nginx 双容器」。
-# 现网形态：单容器 start-container + supervisor（nginx + php-fpm）。
-# 保留本文件仅防旧链接；请勿再作为 entrypoint。
-echo "ERROR: start-nginx 已废弃，请使用单容器入口 start-container" >&2
-exit 1

@@ -2,5 +2,11 @@
 
 def call(Map cfg = [:]) {
     def resolved = goSettings(cfg)
-    dockerTest(image: resolved.image, testCmd: resolved.testCmd, env: resolved.env)
+    def testCmd = "git config --global --add safe.directory /src && " + resolved.testCmd
+    dockerTest(
+        image: resolved.image,
+        testCmd: testCmd,
+        env: resolved.env,
+        registryCredential: cfg.registryCredential,
+    )
 }

@@ -1,7 +1,9 @@
 // 汇总 Go 测试配置。调用参数优先，其次用流水线环境变量，最后用模板默认值。
 
 def call(Map cfg = [:]) {
-    def image = firstText(cfg.image, env.GO_IMAGE, 'golang:1.26')
+    // CI 与正式构建用同一个 Go 版本：显式参数 > 环境变量 > 业务仓 Dockerfile 的 ARG GO_IMAGE。
+    // Dockerfile 要等 checkout 之后才在 workspace 里，由 goCdPipeline 在检出后补齐。
+    def image = firstText(cfg.image, env.GO_IMAGE, '')
     def testCmd = firstText(cfg.testCmd, env.TEST_CMD, 'make test-ci')
     def extra = com.company.JenkinsUtils.mergeEnv(cfg.env instanceof Map ? cfg.env : null)
     def pipelineEnv = env.getEnvironment()
@@ -28,3 +30,4 @@ def firstText(a, b, c) {
     }
     return ''
 }
+

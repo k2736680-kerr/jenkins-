@@ -9,7 +9,7 @@ goCdPipeline(
     projectName       : 'your-app',
     repo              : 'https://github.com/Ad-Quanta/your-app.git',
     credentialsId     : 'github-token',
-    image             : 'golang:1.26',
+    image             : 'golang:1.27.4',
     testCmd           : 'make test-ci',
     checkMigrations   : false,
     dingtalkCredential: 'dingtalk-webhook',

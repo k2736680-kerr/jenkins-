@@ -1,0 +1,45 @@
+// Jenkins 任务 moyoung-service/sirius-proxy 的流水线脚本快照（2026-12-04 从 155 读取）。改线上以 Jenkins 为准。
+@Library('jenkins-library@master') _
+
+properties([parameters(goParams(testBranch: 'test', prodBranch: 'main'))])
+
+goCdPipeline(
+    projectName         : 'sirius-proxy',
+    repo                : 'git@codeup.aliyun.com:5f53a99c6207a1a8b17fadc3/moyoung/sirius-proxy.git',
+    credentialsId       : 'git-mario',
+    testBranch          : 'test',
+    prodBranch          : 'main',
+    requireAiReview     : false,
+
+    testCmd             : 'make ci',
+    checkMigrations     : false,
+    env                 : [
+        GOPROXY     : 'https://goproxy.cn,direct',
+        GOTOOLCHAIN : 'auto',
+    ],
+    dingtalkCredential  : 'dingtalk-webhook',
+    registryCredential  : 'volcengine-registry',
+
+    imageRepo           : 'moyoung-cn-guangzhou.cr.volces.com/service/sirius-proxy',
+    build               : [
+        dockerfile            : 'Dockerfile',
+        goImageFromDockerfile : true,
+        entry                 : 'sirius-proxy',
+    ],
+
+    test                : [ target: 'test-214', host: '10.0.80.214', sshCredential: 'vega-test-ssh',
+                            sshUser: 'deploy', publishPort: '8083', platform: 'linux/amd64' ],
+    prod                : [ target: 'prod-5',  host: '10.0.10.5',  sshCredential: 'prod-deploy-ssh',
+                            publishPort: '8083', platform: 'linux/arm64' ],
+
+    deploy              : [
+        containerPort : '8083',
+        composeFile   : 'docker/docker-compose.yaml',
+        services      : [
+            [ name: 'app',
+              container: 'sirius-proxy',
+              health: [type: 'http', path: '/v2/langs', ok: [200]] ],
+        ],
+        healthWaitSec : 120,
+    ],
+)

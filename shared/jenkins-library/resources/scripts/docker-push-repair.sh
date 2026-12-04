@@ -1,13 +1,29 @@
 # docker push 失败且报 blob sha256:… not found 时：从本地镜像取出该层，按 registry API 上传到目标仓，再推一次。
 # 依赖环境：REGISTRY_USER / REGISTRY_PASSWORD（与 docker login 同一套）。dash 可用。
 # 用法：. path/to/docker-push-repair.sh   然后  docker_push_with_blob_repair "$IMAGE"
+# 凭据：curl 用临时 --config（chmod 600），不把密码放进 argv；有 bearer 后只用 token。
+
+_curl_registry_user() {
+  # curl … 带上 user=，密码不进命令行。其余参数原样传给 curl。
+  _cfg=$(mktemp)
+  chmod 600 "$_cfg"
+  _eu=$(printf '%s' "$REGISTRY_USER" | sed 's/\\/\\\\/g; s/"/\\"/g')
+  _ep=$(printf '%s' "$REGISTRY_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')
+  printf 'user = "%s:%s"\n' "$_eu" "$_ep" >"$_cfg"
+  set +e
+  curl --config "$_cfg" "$@"
+  _ec=$?
+  set -e
+  rm -f "$_cfg"
+  return "$_ec"
+}
 
 _registry_bearer_token() {
   # $1=host $2=repo $3=actions(pull,push)
   _host=$1
   _repo=$2
   _actions=${3:-pull,push}
-  _chal=$(curl -sS -I -u "$REGISTRY_USER:$REGISTRY_PASSWORD" "https://${_host}/v2/${_repo}/blobs/uploads/" 2>/dev/null | tr -d '\r' || true)
+  _chal=$(_curl_registry_user -sS -I "https://${_host}/v2/${_repo}/blobs/uploads/" 2>/dev/null | tr -d '\r' || true)
   if ! printf '%s\n' "$_chal" | grep -qi '^www-authenticate:'; then
     _chal=$(curl -sS -I "https://${_host}/v2/" 2>/dev/null | tr -d '\r' || true)
   fi
@@ -18,8 +34,7 @@ _registry_bearer_token() {
     return 0
   fi
   _scope="repository:${_repo}:${_actions}"
-  curl -sS -u "$REGISTRY_USER:$REGISTRY_PASSWORD" \
-    "${_realm}?service=${_service}&scope=${_scope}" \
+  _curl_registry_user -sS "${_realm}?service=${_service}&scope=${_scope}" \
     | sed -n 's/.*"token":"\([^"]*\)".*/\1/p' | head -1
 }
 
@@ -30,17 +45,15 @@ _registry_upload_blob_file() {
   _digest=$3
   _file=$4
   _tok=$(_registry_bearer_token "$_host" "$_repo" "pull,push")
+  if [ -z "$_tok" ]; then
+    echo "ERROR: no bearer token for ${_repo}; cannot upload ${_digest}" >&2
+    return 1
+  fi
   _hdr=$(mktemp)
   _body=$(mktemp)
-  if [ -n "$_tok" ]; then
-    curl -sS -D "$_hdr" -o "$_body" -X POST \
-      -H "Authorization: Bearer ${_tok}" \
-      "https://${_host}/v2/${_repo}/blobs/uploads/" || true
-  else
-    curl -sS -D "$_hdr" -o "$_body" -X POST \
-      -u "${REGISTRY_USER}:${REGISTRY_PASSWORD}" \
-      "https://${_host}/v2/${_repo}/blobs/uploads/" || true
-  fi
+  curl -sS -D "$_hdr" -o "$_body" -X POST \
+    -H "Authorization: Bearer ${_tok}" \
+    "https://${_host}/v2/${_repo}/blobs/uploads/" || true
   _loc=$(grep -i '^location:' "$_hdr" | head -1 | sed 's/[Ll]ocation:[[:space:]]*//' | tr -d '\r')
   if [ -z "$_loc" ]; then
     echo "ERROR: start blob upload failed for ${_repo} ${_digest}" >&2
@@ -62,17 +75,10 @@ _registry_upload_blob_file() {
   esac
   _ph=$(mktemp)
   _pb=$(mktemp)
-  if [ -n "$_tok" ]; then
-    _code=$(curl -sS -D "$_ph" -o "$_pb" -w '%{http_code}' -X PUT \
-      -H "Authorization: Bearer ${_tok}" \
-      -H "Content-Type: application/octet-stream" \
-      --data-binary "@${_file}" "$_put" || echo "000")
-  else
-    _code=$(curl -sS -D "$_ph" -o "$_pb" -w '%{http_code}' -X PUT \
-      -u "${REGISTRY_USER}:${REGISTRY_PASSWORD}" \
-      -H "Content-Type: application/octet-stream" \
-      --data-binary "@${_file}" "$_put" || echo "000")
-  fi
+  _code=$(curl -sS -D "$_ph" -o "$_pb" -w '%{http_code}' -X PUT \
+    -H "Authorization: Bearer ${_tok}" \
+    -H "Content-Type: application/octet-stream" \
+    --data-binary "@${_file}" "$_put" || echo "000")
   echo "registry upload ${_digest} -> ${_repo} HTTP ${_code}"
   if [ "$_code" != "201" ] && [ "$_code" != "200" ]; then
     echo "ERROR: manual blob upload returned HTTP ${_code} for layer ${_digest} repo=${_repo}" >&2
@@ -147,7 +153,7 @@ docker_push_with_blob_repair() {
     rm -f "$_log"
     return 0
   fi
-  # 同机多 Job 共用 ~/.docker/config.json 时，别的 Job trap logout 会把 token 弄失效
+  # 兜底：偶发 token 失效时重登再推一次（主修复是独立 DOCKER_CONFIG）
   if grep -qiE 'invalid_token|authorization failed|access denied|unauthorized' "$_log"; then
     _ref=$_image
     _no_tag=${_ref%:*}

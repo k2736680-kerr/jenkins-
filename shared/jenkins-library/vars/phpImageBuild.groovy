@@ -97,6 +97,8 @@ def imageExists(Map e, String image) {
         withEnv(["REG_HOST=${e.registryHost}", "IMG=${image}"]) {
             def rc = sh(returnStatus: true, script: '''
                 set +x
+                export DOCKER_CONFIG="$(mktemp -d)"
+                trap 'rm -rf "$DOCKER_CONFIG"' EXIT
                 printf '%s' "$REGISTRY_PASSWORD" | docker login "$REG_HOST" --username "$REGISTRY_USER" --password-stdin >/dev/null 2>&1 || true
                 docker manifest inspect "$IMG" >/dev/null 2>&1
             ''')
@@ -192,6 +194,16 @@ def buildOne(Map e, String image) {
     if (!b.dockerfile || !fileExists(b.dockerfile)) {
         error("找不到业务仓 Dockerfile：${b.dockerfile ?: 'Dockerfile'}")
     }
+    // deploy.buildArgs → tmp/php-image.args（一行 K=V）；勿写工作区根，避免 COPY . . 打进镜像
+    def argLines = []
+    (b.buildArgs instanceof Map ? b.buildArgs : [:]).each { k, v ->
+        def key = k?.toString()?.trim()
+        if (key) {
+            argLines << "${key}=${v}".toString()
+        }
+    }
+    def argsFile = "${pwd(tmp: true)}/php-image.args"
+    writeFile file: argsFile, text: argLines ? (argLines.join('\n') + '\n') : ''
     writeFile file: '.docker-push-repair.sh', text: libraryResource('scripts/docker-push-repair.sh')
     withCredentials([usernamePassword(credentialsId: e.registryCredential, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {
         def gitSha7 = (env.GIT_SHA ?: '').toString().trim()
@@ -199,10 +211,11 @@ def buildOne(Map e, String image) {
         withEnv([
             "IMAGE=${image}", "PLATFORM=${e.platform}", "DOCKERFILE=${b.dockerfile}",
             "CONTEXT=${b.context ?: '.'}", "REGISTRY_HOST=${e.registryHost}",
-            "GIT_SHA=${gitSha7}",
+            "GIT_SHA=${gitSha7}", "PHP_IMAGE_ARGS=${argsFile}",
         ]) {
             sh '''
                 set -euo pipefail
+                export DOCKER_CONFIG="$(mktemp -d)"
                 . ./.docker-push-repair.sh
                 BUILDX_BIN=""
                 for c in \
@@ -216,6 +229,8 @@ def buildOne(Map e, String image) {
                   echo "ERROR: docker-buildx not found (need multi-arch BuildKit)" >&2
                   exit 1
                 fi
+                mkdir -p "$DOCKER_CONFIG/cli-plugins"
+                ln -sfn "$BUILDX_BIN" "$DOCKER_CONFIG/cli-plugins/docker-buildx"
                 retry_cmd() {
                   label=$1; max=$2; backoff=$3; shift 3
                   [ "${1-}" = "--" ] && shift
@@ -235,13 +250,21 @@ def buildOne(Map e, String image) {
                 docker_login_one() {
                   printf '%s' "$REGISTRY_PASSWORD" | docker login "$1" --username "$REGISTRY_USER" --password-stdin >/dev/null
                 }
-                trap 'docker logout "$REGISTRY_HOST" >/dev/null 2>&1 || true' EXIT
+                trap 'docker logout "$REGISTRY_HOST" >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
                 retry_cmd "docker login $REGISTRY_HOST" 5 5 -- docker_login_one "$REGISTRY_HOST"
-                # 基础镜像由 Dockerfile 的 ARG TARGETARCH 选，平台只决定 TARGETARCH
+                # worker /bin/sh 是 dash：额外 build-arg 用 set --，不用 bash 数组
+                set --
+                if [ -s "$PHP_IMAGE_ARGS" ]; then
+                  while IFS= read -r line || [ -n "$line" ]; do
+                    [ -n "$line" ] || continue
+                    set -- "$@" "--build-arg=${line}"
+                  done < "$PHP_IMAGE_ARGS"
+                fi
+                # 基础镜像由 Dockerfile 的 ARG TARGETARCH 选，平台只决定 TARGETARCH；buildArgs 可盖掉 ARG（如 PHP_IMAGE）
                 echo "buildx build ${IMAGE} platform=${PLATFORM} -f ${DOCKERFILE}"
                 retry_cmd "buildx build ${IMAGE}" 2 5 -- \
                   "$BUILDX_BIN" build --load --pull --network=host --platform "$PLATFORM" \
-                    -f "$DOCKERFILE" --build-arg GIT_SHA="$GIT_SHA" -t "$IMAGE" "$CONTEXT"
+                    -f "$DOCKERFILE" --build-arg GIT_SHA="$GIT_SHA" "$@" -t "$IMAGE" "$CONTEXT"
                 echo "docker push ${IMAGE}"
                 retry_cmd "docker push ${IMAGE}" 5 5 -- docker_push_with_blob_repair "$IMAGE"
             '''
@@ -255,6 +278,8 @@ def retagPush(Map e, String from, String to) {
         withEnv(["FROM_IMAGE=${from}", "TO_IMAGE=${to}", "REGISTRY_HOST=${e.registryHost}"]) {
             sh '''
                 set -euo pipefail
+                export DOCKER_CONFIG="$(mktemp -d)"
+                trap 'docker logout "$REGISTRY_HOST" >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
                 . ./.docker-push-repair.sh
                 printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" --username "$REGISTRY_USER" --password-stdin >/dev/null
                 docker tag "$FROM_IMAGE" "$TO_IMAGE"

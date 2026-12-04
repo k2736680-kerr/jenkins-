@@ -1,0 +1,16 @@
+# PHP 范本片段：每个跑本项目镜像的服务都要有 SERVICE_VERSION
+name: __NAME__
+
+services:
+  app:
+    image: __IMAGE__
+    container_name: __NAME__
+    restart: unless-stopped
+    env_file:
+      - __ENV_FILE__
+    environment:
+      SERVICE_VERSION: "__GIT_SHA__"
+      LOG_CHANNEL: stack
+      TZ: Asia/Shanghai
+    ports:
+      - "__PUBLISH_PORT__:80"

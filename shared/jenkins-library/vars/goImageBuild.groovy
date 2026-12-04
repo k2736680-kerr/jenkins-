@@ -19,7 +19,12 @@ def call(Map img) {
     def test = img.envs.test
     def prod = img.envs.prod
     def mode = (img.buildPlatforms ?: 'auto').toString()
-    def revision = full ?: sha
+    // build.revisionShort=true：REVISION 传 7 位（业务仓用 REVISION 写版本号且不能改仓时）；默认 false 仍是 40 位。
+    def revisionShort = (test?.build?.revisionShort == true || test?.build?.revisionShort?.toString() == 'true')
+    def revision = revisionShort ? shortSha : (full ?: sha)
+    if (revisionShort) {
+        echo "build.revisionShort=true，REVISION=${revision}"
+    }
 
     def testImage = "${test.imageRepo}:${shortSha}-${test.arch}".toString()
     def prodImage = "${prod.imageRepo}:${shortSha}-${prod.arch}".toString()
@@ -91,6 +96,8 @@ def imageExists(Map e, String image) {
         withEnv(["REG_HOST=${e.registryHost}", "IMG=${image}"]) {
             def rc = sh(returnStatus: true, script: '''
                 set +x
+                export DOCKER_CONFIG="$(mktemp -d)"
+                trap 'rm -rf "$DOCKER_CONFIG"' EXIT
                 printf '%s' "$REGISTRY_PASSWORD" | docker login "$REG_HOST" --username "$REGISTRY_USER" --password-stdin >/dev/null 2>&1 || true
                 docker manifest inspect "$IMG" >/dev/null 2>&1
             ''')
@@ -144,7 +151,7 @@ def buildOne(Map e, String image, String revision) {
     }
     loginHosts = loginHosts.unique().join(' ')
     def precheck = goFromDockerfile ? e.runtimeImage : [e.goBuildImage, e.runtimeImage].unique().join(' ')
-    // sha7 给二进制 / SERVICE_VERSION；REVISION（入参）仍是 40 位给 LABEL
+    // sha7 给二进制 / SERVICE_VERSION；REVISION 默认 40 位（LABEL）；revisionShort 时与 sha7 相同
     def gitSha7 = (env.GIT_SHA ?: '').toString().trim()
     if (gitSha7.length() > 7) { gitSha7 = gitSha7.substring(0, 7) }
 
@@ -174,6 +181,7 @@ def buildOne(Map e, String image, String revision) {
                 GO_FROM_DOCKERFILE="${GO_FROM_DOCKERFILE-0}"
                 ENTRY="${ENTRY-}"
                 LOOP="${LOOP-0}"
+                export DOCKER_CONFIG="$(mktemp -d)"
                 . ./.docker-push-repair.sh
                 # jenkins-agent 跑在容器里：宿主机 /usr/libexec 不可见；优先容器内插件路径
                 BUILDX_BIN=""
@@ -192,11 +200,13 @@ def buildOne(Map e, String image, String revision) {
                   exit 1
                 fi
                 echo "using buildx=$BUILDX_BIN HOME=${HOME:-} $( "$BUILDX_BIN" version 2>/dev/null | head -1 )"
+                mkdir -p "$DOCKER_CONFIG/cli-plugins"
+                ln -sfn "$BUILDX_BIN" "$DOCKER_CONFIG/cli-plugins/docker-buildx"
                 docker_build() {
                   # --load：结果进本地 docker，供随后 docker push
                   # 关掉默认 attestation：Volcengine CR 对 manifest list/attestation 偶发 blob not found
                   if [ "${CD_FORCE_BUILD-}" = "true" ]; then
-                    "$BUILDX_BIN" build --load --network=host --provenance=false --sbom=false --no-cache --pull "$@"
+                    "$BUILDX_BIN" build --load --network=host --provenance=false --sbom=false --no-cache "$@"
                   else
                     "$BUILDX_BIN" build --load --network=host --provenance=false --sbom=false "$@"
                   fi
@@ -224,7 +234,7 @@ def buildOne(Map e, String image, String revision) {
                 docker_login_one() {
                   printf '%s' "$REGISTRY_PASSWORD" | docker login "$1" --username "$REGISTRY_USER" --password-stdin >/dev/null
                 }
-                trap 'for h in $LOGIN_HOSTS; do docker logout "$h" >/dev/null 2>&1 || true; done' EXIT
+                trap 'for h in $LOGIN_HOSTS; do docker logout "$h" >/dev/null 2>&1 || true; done; rm -rf "$DOCKER_CONFIG"' EXIT
                 for h in $LOGIN_HOSTS; do
                   retry_cmd "docker login $h" 5 5 -- docker_login_one "$h"
                 done
@@ -299,6 +309,7 @@ def retagPush(Map e, String from, String to) {
         withEnv(["FROM_IMAGE=${from}", "TO_IMAGE=${to}", "HOST=${e.registryHost}"]) {
             sh '''
                 set -euo pipefail
+                export DOCKER_CONFIG="$(mktemp -d)"
                 . ./.docker-push-repair.sh
                 retry_cmd() {
                   label=$1; max=$2; backoff=$3; shift 3
@@ -321,6 +332,7 @@ def retagPush(Map e, String from, String to) {
                 docker_login_one() {
                   printf '%s' "$REGISTRY_PASSWORD" | docker login "$1" --username "$REGISTRY_USER" --password-stdin >/dev/null
                 }
+                trap 'docker logout "$HOST" >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
                 retry_cmd "docker login $HOST" 5 5 -- docker_login_one "$HOST"
                 docker tag "$FROM_IMAGE" "$TO_IMAGE"
                 retry_cmd "docker push $TO_IMAGE" 5 5 -- docker_push_with_blob_repair "$TO_IMAGE"

@@ -1,4 +1,4 @@
-155 mirror 只读快照。不要在这里改。
-来源：/data/volumes/jenkins/jenkins-library-mirror
-线上 tip（2026-12-03）：d7b4e4e fix: push 遇 invalid_token 时重新 login 再试一次
-  回退点：标签 pre-push-fix-20261203（= 5789c3b）
+155 共享库 mirror 的只读快照。不要在这里改，改线上 mirror。
+来源：155 容器内 /var/jenkins_home/jenkins-library-mirror（宿主 /data/volumes/jenkins/jenkins-library-mirror），分支 master
+快照时间：2026-12-04
+快照提交：dea1c86 feat(notify): 提交人/合并人过滤机器署名并按邮箱用 Jenkins 名字；每张卡片加触发人
