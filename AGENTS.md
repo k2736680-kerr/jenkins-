@@ -28,7 +28,8 @@
 ```text
 projects/<项目>/   接入方案.md（唯一手册）+ Jenkinsfile（线上任务脚本快照）
 projects/k3s-migration/   ADQ-656 评估与 PoC（独立课题）
-shared/docs/       通用规则、接入清单、凭据方法、权限、固定动作、节点、目录标准
+shared/docs/       通用规则、接入清单、凭据方法、权限、固定动作、节点、目录标准、Next 基础镜像
+shared/node-base/  Next 的 node-build / node-runtime / deps 样板（还没推进火山仓）
 shared/jenkins-library/   共享库快照（_SNAPSHOT.txt 写了提交号）
 shared/jenkins-init/      155 启动脚本副本、worker 基线检查
 shared/jenkins-ops-report/  插件源码（运维、配置文件页面）

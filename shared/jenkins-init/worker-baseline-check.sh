@@ -46,6 +46,11 @@ check_image moyoung-cn-guangzhou.cr.volces.com/service/go-runtime:alpine3.20-r4-
 check_image moyoung-cn-guangzhou.cr.volces.com/service/go-runtime:alpine3.20-r4-arm64
 check_image moyoung-cn-guangzhou.cr.volces.com/service/php-runtime:8.5-fpm-nginx-amd64
 check_image moyoung-cn-guangzhou.cr.volces.com/service/php-runtime:8.5-fpm-nginx-arm64
+# Next：方案-Next基础镜像.md。r1 还没推进火山仓时，下面 4 条 MISS 是预期。
+check_image moyoung-cn-guangzhou.cr.volces.com/service/node-build:26-bookworm-r1-amd64
+check_image moyoung-cn-guangzhou.cr.volces.com/service/node-build:26-bookworm-r1-arm64
+check_image moyoung-cn-guangzhou.cr.volces.com/service/node-runtime:26-bookworm-slim-r1-amd64
+check_image moyoung-cn-guangzhou.cr.volces.com/service/node-runtime:26-bookworm-slim-r1-arm64
 
 for tool in curl git sha256sum gzip tar; do
     if command -v "$tool" >/dev/null 2>&1; then

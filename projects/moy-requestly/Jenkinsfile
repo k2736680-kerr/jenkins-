@@ -18,6 +18,12 @@ nextjsCdPipeline(
     registryCredential: 'volcengine-registry',
     dingtalkCredential: 'dingtalk-webhook',
 
+    // 基础镜像还没推进仓，线上任务不要加 buildArgs。说明：shared/docs/方案-Next基础镜像.md
+    // 测服 amd64、正式 arm64，一份 buildArgs 两边共用，不能把 NODE_*_IMAGE 钉成某一个架构。
+    // 标签写在业务仓 Dockerfile（${TARGETARCH}）。只有「这次只打一个架构」才临时加，例如：
+    //   buildArgs: [NODE_BUILD_IMAGE: 'moyoung-cn-guangzhou.cr.volces.com/service/node-build:26-bookworm-r1-amd64'],
+    // CI 改用烤好的编译镜像时加：image: '…/node-build:26-bookworm-r1-amd64'
+
     deploy            : [
         composeFile  : 'docker/docker-compose.yaml',
         configDir    : 'docker',
