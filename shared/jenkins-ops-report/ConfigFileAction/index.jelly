@@ -4,28 +4,37 @@
     <st:include it="${it.job}" page="sidepanel.jelly"/>
     <l:main-panel>
       <j:choose>
-        <j:when test="${!it.canManage()}">
-          <div class="error">只有本项目的项目管理员或 admin 能查看和修改配置文件。</div>
-        </j:when>
-        <j:when test="${it.targets.isEmpty()}">
-          <h1>配置文件</h1>
-          <p>还没有目标机信息。跑一次「测试服·健康检查」后再打开。</p>
+        <j:when test="${!it.canUse()}">
+          <div class="error">测试服配置需要本任务的构建或测试发布权限。正式服配置需要本项目的正式发布权限或 Jenkins 管理员权限。</div>
         </j:when>
         <j:otherwise>
-          <j:set var="envName" value="${empty(request2.getParameter('env')) ? (it.targets.containsKey('test') ? 'test' : 'prod') : request2.getParameter('env')}"/>
-          <j:set var="t" value="${it.targets.get(envName)}"/>
+          <j:set var="targets" value="${it.targets}"/>
+          <j:set var="requestedEnv" value="${request2.getParameter('env')}"/>
+          <j:set var="envName" value="${empty(requestedEnv) ? (targets.containsKey('test') ? 'test' : 'prod') : requestedEnv}"/>
+          <j:set var="t" value="${targets.get(envName)}"/>
           <h1>配置文件 — ${it.job.displayName}</h1>
           <div class="jenkins-tab-bar" style="margin-bottom:12px">
-            <j:forEach var="e" items="${it.targets.keySet()}">
-              <a class="jenkins-button ${e == envName ? 'jenkins-button--primary' : ''}" href="?env=${e}" style="margin-right:8px">${it.targets.get(e).label}</a>
+            <j:forEach var="e" items="${targets.keySet()}">
+              <a class="jenkins-button ${e == envName ? 'jenkins-button--primary' : ''}" href="?env=${e}" style="margin-right:8px">${targets.get(e).label}</a>
             </j:forEach>
           </div>
+          <j:choose>
+            <j:when test="${requestedEnv == 'prod' and !it.canAccess('prod')}">
+              <div class="error">正式服配置需要本项目的正式发布权限或 Jenkins 管理员权限。</div>
+            </j:when>
+            <j:when test="${targets.isEmpty()}">
+              <p>暂无可操作的目标机。目标机信息由发布流水线写入。</p>
+            </j:when>
+            <j:when test="${t == null}">
+              <div class="error">该环境暂无可操作的配置。请选择上方的环境。</div>
+            </j:when>
+          </j:choose>
           <j:if test="${t != null}">
             <p>
               <strong>${t.label}</strong>：<code>${t.user}@${t.host}:${t.path}</code>
               　<a href="download?env=${envName}">下载</a>
             </p>
-            <p>保存后会先在目标机 <code>${t.stackDir}/.archive/config/</code> 备份原文件，再重建这个项目的容器（约 1 分钟）。</p>
+            <p>保存时会在目标机 <code>${t.stackDir}/.archive/config/</code> 备份原文件，写入新配置后用当前镜像重建容器并等待容器运行。</p>
             <f:form method="post" action="save" name="save">
               <input type="hidden" name="env" value="${envName}"/>
               <textarea name="content" class="jenkins-input" spellcheck="false"

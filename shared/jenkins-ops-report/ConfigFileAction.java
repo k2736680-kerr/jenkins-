@@ -3,9 +3,11 @@ package martech.ops;
 import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import hudson.model.Action;
+import hudson.model.Item;
 import hudson.model.Job;
 import hudson.model.User;
 import hudson.security.ACL;
+import hudson.security.AccessDeniedException3;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -31,9 +33,10 @@ import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
+import org.springframework.security.core.Authentication;
 
 /**
- * 任务侧栏「配置文件」：项目管理员（ProdRelease）或 admin 查看 / 下载 / 修改测试服、正式服的配置文件。
+ * 任务侧栏「配置文件」：项目用户可操作测试服，项目管理员（ProdRelease）或 admin 可操作正式服。
  * 目标机信息来自共享库每次构建写的 JOB_DIR/ops-targets.json；用发布用的 SSH 凭据连接。
  * 改动前在目标机 STACK_DIR/.archive/config/ 留备份，写入后 compose up -d --force-recreate 并检查容器。
  * 每次查看、下载、修改记一行到 JOB_DIR/ops-config-audit.log（不记内容，只记 sha256）。
@@ -56,7 +59,7 @@ public class ConfigFileAction implements Action {
 
     @Override
     public String getIconFileName() {
-        return canManage() && !getTargets().isEmpty() ? "symbol-document-text" : null;
+        return !getTargets().isEmpty() ? "symbol-document-text" : null;
     }
 
     @Override
@@ -69,18 +72,30 @@ public class ConfigFileAction implements Action {
         return "config-file";
     }
 
-    public boolean canManage() {
-        return OpsPermissions.canProdRelease(Jenkins.getAuthentication2(), job);
+    public boolean canUse() {
+        return canAccess("test") || canAccess("prod");
     }
 
-    private void check() {
-        if (!canManage()) {
-            throw new hudson.security.AccessDeniedException3(Jenkins.getAuthentication2(), OpsPermissions.PROD_RELEASE);
+    public boolean canAccess(String env) {
+        Authentication auth = Jenkins.getAuthentication2();
+        if ("test".equals(env)) {
+            return job.hasPermission2(auth, Item.BUILD) || OpsPermissions.canRelease(auth, job);
         }
+        return "prod".equals(env) && OpsPermissions.canProdRelease(auth, job);
     }
 
-    /** env 名 → 目标。只含 test / prod。 */
+    /** 当前用户可操作的配置目标。 */
     public Map<String, Map<String, String>> getTargets() {
+        if (!canUse()) {
+            return Collections.emptyMap();
+        }
+        Map<String, Map<String, String>> targets = loadTargets();
+        targets.keySet().removeIf(env -> !canAccess(env));
+        return targets;
+    }
+
+    /** 共享目标清单，由配置文件和运维各自鉴权。 */
+    Map<String, Map<String, String>> loadTargets() {
         Map<String, Map<String, String>> out = new LinkedHashMap<>();
         File f = new File(job.getRootDir(), "ops-targets.json");
         if (!f.isFile()) {
@@ -130,18 +145,25 @@ public class ConfigFileAction implements Action {
     }
 
     Map<String, String> target(String env) {
-        Map<String, String> t = getTargets().get(env == null ? "" : env);
+        Map<String, String> t = loadTargets().get(env);
         if (t == null) {
             throw new IllegalArgumentException("没有这个环境：" + env);
         }
         return t;
     }
 
+    private Map<String, String> checkedTarget(String env) {
+        if (!canAccess(env)) {
+            throw new AccessDeniedException3(Jenkins.getAuthentication2(),
+                    "prod".equals(env) ? OpsPermissions.PROD_RELEASE : OpsPermissions.TEST_RELEASE);
+        }
+        return target(env);
+    }
+
     /** 页面用：读取当前内容。出错时返回以 # 开头的说明。 */
     public String read(String env) {
-        check();
+        Map<String, String> t = checkedTarget(env);
         try {
-            Map<String, String> t = target(env);
             Result r = ssh(t, readScript(t));
             if (r.code != 0) {
                 return "# 读取失败（退出码 " + r.code + "）：\n# " + r.out.replace("\n", "\n# ");
@@ -154,8 +176,7 @@ public class ConfigFileAction implements Action {
     }
 
     public void doDownload(StaplerRequest2 req, StaplerResponse2 rsp, @QueryParameter("env") String env) throws IOException {
-        check();
-        Map<String, String> t = target(env);
+        Map<String, String> t = checkedTarget(env);
         Result r;
         try {
             r = ssh(t, readScript(t));
@@ -182,8 +203,7 @@ public class ConfigFileAction implements Action {
                        @QueryParameter("content") String content,
                        @QueryParameter("note") String note,
                        @QueryParameter("confirm") String confirm) throws Exception {
-        check();
-        Map<String, String> t = target(env);
+        Map<String, String> t = checkedTarget(env);
         String text = content == null ? "" : content.replace("\r\n", "\n").replace("\r", "\n");
         String why = note == null ? "" : note.trim().replace("\n", " ").replace("\r", " ");
         String msg;
@@ -215,14 +235,22 @@ public class ConfigFileAction implements Action {
     }
 
     public List<String> getAudit() {
+        boolean test = canAccess("test");
+        boolean prod = canAccess("prod");
         File f = new File(job.getRootDir(), "ops-config-audit.log");
-        if (!f.isFile()) {
+        if ((!test && !prod) || !f.isFile()) {
             return Collections.emptyList();
         }
         try {
             List<String> lines = Files.readAllLines(f.toPath(), StandardCharsets.UTF_8);
-            List<String> out = new ArrayList<>(lines.subList(Math.max(0, lines.size() - 20), lines.size()));
-            Collections.reverse(out);
+            List<String> out = new ArrayList<>();
+            for (int i = lines.size() - 1; i >= 0 && out.size() < 20; i--) {
+                String line = lines.get(i);
+                String[] fields = line.split(" \\| ", 3);
+                if (fields.length == 3 && ((test && "test".equals(fields[1])) || (prod && "prod".equals(fields[1])))) {
+                    out.add(line);
+                }
+            }
             return out;
         } catch (IOException e) {
             return Collections.emptyList();

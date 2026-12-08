@@ -60,7 +60,7 @@ public class OpsPanelAction implements Action {
     }
 
     public Map<String, Map<String, String>> getTargets() {
-        return cf.getTargets();
+        return cf.loadTargets();
     }
 
     public List<String> getLineChoices() {
