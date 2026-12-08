@@ -19,7 +19,7 @@
 | 启动脚本 | 155 `/home/hadoop/Projects/jenkins-deploy/init.groovy.d/`；本仓 `shared/jenkins-init/` 是副本（`security.groovy` 含密码，不进本仓） |
 | 插件 martech-ops-report | 源码 `shared/jenkins-ops-report/`，装在 155 `plugins/martech-ops-report.jpi` |
 
-任务共 14 个：`ad-products/martechmng-be-ci`；`moyoung-service/` 下 alphecca-grpc、deneb、fusionhub、moy-requestly、phact、pollux、proxima、sirius-grpc、sirius-proxy、spica、spica-go、vega-api、vega-server。共享库除 vega-server（`@v5`，Frank 维护）外都用 `@master`。
+任务共 14 个：`ad-products/martechmng-be`；`moyoung-service/` 下 alphecca-grpc、deneb、fusionhub、moy-requestly、phact、pollux、proxima、sirius-grpc、sirius-proxy、spica、spica-go、vega-api、vega-server。共享库除 vega-server（`@v5`，Frank 维护）外都用 `@master`。
 
 **改文件夹名或移动任务后**，要同步：角色范围（Role Strategy）、`martech-github-hook.groovy` 里的任务路径、文档。
 
