@@ -12,6 +12,7 @@
 | `shared/docs/权限分配说明.md` | 给人分配项目权限 |
 | `shared/docs/固定动作说明.md` | 侧栏「运维」「配置文件」 |
 | `shared/docs/代码仓库清单.md` | 各项目仓库、端口、服务器 |
+| `shared/docs/PHP项目接入指南.md` | 给外部同事：PHP 项目接入 Jenkins 的完整说明 |
 
 ## 目录
 
@@ -37,17 +38,20 @@ jenkins-/
 | 项目 | Jenkins 任务 | 语言 |
 |---|---|---|
 | martechmng-be | `ad-products/martechmng-be` | Go |
-| vega-api | `moyoung-service/vega-api` | Go |
-| sirius-proxy | `moyoung-service/sirius-proxy` | Go |
-| moy-requestly | `moyoung-service/moy-requestly` | Next.js |
-| vega-server | `moyoung-service/vega-server` | PHP |
-| fusionhub | `moyoung-service/fusionhub` | PHP |
-| deneb | `moyoung-service/deneb` | PHP |
-| phact | `moyoung-service/phact` | PHP |
-| pollux | `moyoung-service/pollux` | PHP |
-| proxima | `moyoung-service/proxima` | PHP |
-| sirius-grpc | `moyoung-service/sirius-grpc` | PHP（Hyperf） |
-| alphecca-grpc | `moyoung-service/alphecca-grpc` | PHP（Hyperf） |
-| spica | `moyoung-service/spica`、`spica-go` | PHP + Go |
+| vega-api | `biz-products/vega/vega-api` | Go |
+| sirius-proxy | `biz-products/sirius/sirius-proxy` | Go |
+| moy-requestly | `biz-products/moy-requestly` | Next.js |
+| vega-server | `biz-products/vega/vega-server` | PHP |
+| fusionhub | `biz-products/fusionhub` | PHP |
+| deneb | `biz-products/deneb` | PHP |
+| phact | `biz-products/phact` | PHP |
+| pollux | `biz-products/pollux` | PHP |
+| proxima | `biz-products/proxima` | PHP |
+| sirius-grpc | `biz-products/sirius/sirius-grpc` | PHP（Hyperf） |
+| alphecca-grpc | `biz-products/alphecca-grpc` | PHP（Hyperf） |
+| spica | `biz-products/spica/spica`、`spica-go` | PHP + Go |
+| python-insight | `ai-products/python-insight` | Python |
+
+外部同事接入 PHP 项目：`shared/docs/PHP项目接入指南.md`。
 
 旧方案、旧脚本已删除，需要时从 git 历史找回。

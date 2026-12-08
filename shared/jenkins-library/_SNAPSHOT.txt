@@ -3,3 +3,8 @@
 快照时间：2026-12-08
 快照提交：3546f5d feat: 手动发布 ENV+BRANCH，关自动部署默认，测服放开非主分支
 回退标签：pre-manual-publish-20261208T061749Z → 1360c6c
+
+2026-12-08 核对：PHP、Go 相关文件与线上一致。
+本快照还缺线上的：vars/python*（5 个）、examples/pythonCd.Jenkinsfile、examples/docker-compose.python.yaml；
+与线上不同：vars/dockerTest.groovy、vars/nextjsImageBuild.groovy、vars/nextjsSettings.groovy。
+（AI 同步时被本机安全规则拦下，需人工从 155 拷回。）

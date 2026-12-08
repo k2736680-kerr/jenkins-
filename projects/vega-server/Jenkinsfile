@@ -1,4 +1,4 @@
-// Jenkins 任务 moyoung-service/vega-server 的流水线脚本快照（2026-12-04 从 155 读取）。改线上以 Jenkins 为准。
+// Jenkins 任务 biz-products/vega/vega-server 的流水线脚本快照（2026-12-08 从 155 读取）。改线上以 Jenkins 为准。
 @Library('jenkins-library@v5') _
 
 properties([parameters(phpParams(testBranch: 'test', prodBranch: 'main'))])

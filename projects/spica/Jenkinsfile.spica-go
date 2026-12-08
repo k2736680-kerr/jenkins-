@@ -1,15 +1,19 @@
-// Jenkins 任务 moyoung-service/spica-go 的流水线脚本快照（2026-12-04 从 155 读取）。改线上以 Jenkins 为准。
+// Jenkins 任务 biz-products/spica/spica-go 的流水线脚本快照（2026-12-08 从 155 读取）。改线上以 Jenkins 为准。
 @Library('jenkins-library@master') _
 
-properties([parameters(goParams(testBranch: 'test', prodBranch: 'main'))])
+properties([parameters(goParams(testBranch: 'test', prodBranch: 'main') + [
+    booleanParam(name: 'SPICA_BYPASS_RELEASE', defaultValue: false, description: 'For test only: deploy to 214, then wait for human approval to deploy to a bypass port on 10.0.10.200.')
+])])
+
+def bypassRelease = params['SPICA_BYPASS_RELEASE'] == true && params['BRANCH'] == 'test'
 
 goCdPipeline(
     projectName         : 'spica-go',
     repo                : 'git@github.com:mario-moyoung/spica-server.git',
     credentialsId       : 'git-mario',
     testBranch          : 'test',
-    prodBranch          : 'main',
-    enableProd          : false,
+    prodBranch          : bypassRelease ? 'test' : 'main',
+    enableProd          : bypassRelease,
     requireAiReview     : false,
     testConfirm         : false,
 
@@ -44,4 +48,13 @@ goCdPipeline(
         composeFile   : 'docker/8.5/go/docker-compose.yaml',
         healthWaitSec : 120,
     ],
+    prod              : bypassRelease ? [
+        target       : 'prod-200-bypass-18185',
+        host         : '10.0.10.200',
+        sshCredential: 'prod-deploy-ssh',
+        sshUser      : 'deploy',
+        platform     : 'linux/amd64',
+        publishPort  : '18185',
+        stackDir     : '/data/stacks/spica-go',
+    ] : [:],
 )
