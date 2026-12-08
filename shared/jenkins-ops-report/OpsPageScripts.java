@@ -18,6 +18,17 @@ public class OpsPageScripts implements RootAction {
                     + "var u=document.createElement('script');"
                     + "u.src=(window.rootURL||'')+'/userContent/martech-stage-align.js?v=7';"
                     + "u.async=false;(document.head||document.documentElement).appendChild(u);})();"
+                    // 任务侧栏只留：状态 / 发布 / 运维 / 配置文件（普通用户和管理员一样）
+                    + "(function(){if(window.__martechSideNavTrimV1)return;window.__martechSideNavTrimV1=true;"
+                    + "var keep={'\u72b6\u6001':1,'\u53d1\u5e03':1,'\u8fd0\u7ef4':1,'\u914d\u7f6e\u6587\u4ef6':1};"
+                    + "function trim(){if(!(window.location.pathname||'').match(/\\/job\\/[^\\/]+/))return;"
+                    + "document.querySelectorAll('.task-link-text').forEach(function(el){"
+                    + "var t=(el.textContent||'').replace(/\\s+/g,' ').trim();"
+                    + "if(!keep[t]){var task=el.closest('.task');if(task)task.style.display='none';}});"
+                    + "}"
+                    + "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',trim);else trim();"
+                    + "setTimeout(trim,300);setTimeout(trim,1200);"
+                    + "})();"
                     // Logs -> /ops-report/
                     + "(function(){if(window.__martechOpsLogRedirectV2)return;window.__martechOpsLogRedirectV2=true;"
                     + "function buildBase(){var m=(window.location.pathname.match(/^(.*?\\/job\\/[^\\/]+\\/\\d+)/)||[])[1];"

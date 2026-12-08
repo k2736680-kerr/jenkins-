@@ -5,7 +5,6 @@ import hudson.model.Action;
 import hudson.model.Job;
 import java.util.Collection;
 import java.util.Collections;
-import jenkins.model.Jenkins;
 import jenkins.model.TransientActionFactory;
 
 @Extension
@@ -17,10 +16,7 @@ public class ProjectAccessFactory extends TransientActionFactory<Job> {
 
     @Override
     public Collection<? extends Action> createFor(Job target) {
-        // Side link only meaningful for admins; icon hidden for others in the action itself.
-        if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
-            return Collections.emptyList();
-        }
-        return Collections.singletonList(new ProjectAccessAction(target));
+        // 2026-12-08：不再挂「项目成员」。加人走 Role Strategy（管理 Jenkins → 角色）。
+        return Collections.emptyList();
     }
 }

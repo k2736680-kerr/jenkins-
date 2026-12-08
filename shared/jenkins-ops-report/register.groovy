@@ -21,15 +21,7 @@ try {
     if (!factories.any { it.getClass().name == 'martech.ops.OpsReportFactory' }) {
         factories.add(factoryClazz.getDeclaredConstructor().newInstance())
     }
-    def projectAccessClazz = loader.loadClass('martech.ops.ProjectAccessFactory')
-    if (!factories.any { it.getClass().name == 'martech.ops.ProjectAccessFactory' }) {
-        factories.add(projectAccessClazz.getDeclaredConstructor().newInstance())
-    }
-    def projectListenerClazz = loader.loadClass('martech.ops.ProjectAccessListener')
-    def listeners = Jenkins.instance.getExtensionList(SaveableListener.class)
-    if (!listeners.any { it.getClass().name == 'martech.ops.ProjectAccessListener' }) {
-        listeners.add(projectListenerClazz.getDeclaredConstructor().newInstance())
-    }
+    // 不再挂「项目成员」
 
     def envClazz = loader.loadClass('martech.ops.ReleaseEnvironment')
     def envs = Jenkins.instance.getExtensionList(EnvironmentContributor.class)

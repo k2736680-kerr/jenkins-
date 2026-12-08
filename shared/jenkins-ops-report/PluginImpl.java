@@ -4,7 +4,6 @@ import hudson.Plugin;
 import hudson.model.EnvironmentContributor;
 import hudson.model.PageDecorator;
 import hudson.model.ParameterDefinition;
-import hudson.model.listeners.SaveableListener;
 import jenkins.model.Jenkins;
 import jenkins.model.TransientActionFactory;
 
@@ -57,26 +56,7 @@ public class PluginImpl extends Plugin {
         if (!hasConfigFile) {
             Jenkins.get().getExtensionList(TransientActionFactory.class).add(new ConfigFileFactory());
         }
-        boolean hasProjectAccess = false;
-        for (TransientActionFactory<?> factory : Jenkins.get().getExtensionList(TransientActionFactory.class)) {
-            if (factory instanceof ProjectAccessFactory) {
-                hasProjectAccess = true;
-                break;
-            }
-        }
-        if (!hasProjectAccess) {
-            Jenkins.get().getExtensionList(TransientActionFactory.class).add(new ProjectAccessFactory());
-        }
-        boolean hasProjectListener = false;
-        for (SaveableListener listener : Jenkins.get().getExtensionList(SaveableListener.class)) {
-            if (listener instanceof ProjectAccessListener) {
-                hasProjectListener = true;
-                break;
-            }
-        }
-        if (!hasProjectListener) {
-            Jenkins.get().getExtensionList(SaveableListener.class).add(new ProjectAccessListener());
-        }
+        // 不再挂「项目成员」/ ProjectAccessListener；权限只在 Role Strategy 里配。
         boolean hasEnv = false;
         for (EnvironmentContributor contributor : Jenkins.get().getExtensionList(EnvironmentContributor.class)) {
             if (contributor instanceof ReleaseEnvironment) {
