@@ -89,8 +89,8 @@ public class ProjectAccessAction implements Action {
     public void doAdd(
             StaplerRequest2 req,
             StaplerResponse2 rsp,
-            @QueryParameter String userId,
-            @QueryParameter String manualId)
+            @QueryParameter("userId") String userId,
+            @QueryParameter("manualId") String manualId)
             throws IOException {
         checkAdmin();
         String id = manualId == null ? "" : manualId.trim();
@@ -107,7 +107,7 @@ public class ProjectAccessAction implements Action {
 
     @RequirePOST
     @POST
-    public void doRemove(StaplerRequest2 req, StaplerResponse2 rsp, @QueryParameter String userId)
+    public void doRemove(StaplerRequest2 req, StaplerResponse2 rsp, @QueryParameter("userId") String userId)
             throws IOException {
         checkAdmin();
         String id = userId == null ? "" : userId.trim();
@@ -119,7 +119,7 @@ public class ProjectAccessAction implements Action {
         rsp.sendRedirect(".");
     }
 
-    public FormValidation doCheckUserId(@QueryParameter String value) {
+    public FormValidation doCheckUserId(@QueryParameter("value") String value) {
         if (!canManage()) {
             return FormValidation.ok();
         }

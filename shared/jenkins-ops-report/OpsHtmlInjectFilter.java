@@ -26,6 +26,8 @@ public final class OpsHtmlInjectFilter implements Filter {
     private static final String TAG =
             "<script src=\"%s/userContent/martech-stage-align.js\"></script>"
                     + "<script src=\"%s/martech-ops/script\"></script>";
+    private static final String MANAGE_TAG =
+            "<script src=\"%s/userContent/martech-stage-align.js\" charset=\"UTF-8\" defer></script>";
     private static volatile boolean installed;
 
     public static synchronized void install() throws ServletException {
@@ -58,9 +60,11 @@ public final class OpsHtmlInjectFilter implements Filter {
             return;
         }
         String uri = req.getRequestURI() == null ? "" : req.getRequestURI();
-        // Only buffer the job index HTML. Never touch wfapi / build pages / AJAX —
+        String root = req.getContextPath();
+        boolean managePage = uri.equals(root + "/manage") || uri.equals(root + "/manage/");
+        // Buffer the job index and Manage Jenkins pages. Skip wfapi / build pages / AJAX —
         // buffering those is a common cause of Stage View intermittently vanishing.
-        if (!isJobIndexPage(uri)) {
+        if (!managePage && !isJobIndexPage(uri)) {
             chain.doFilter(request, response);
             return;
         }
@@ -82,9 +86,10 @@ public final class OpsHtmlInjectFilter implements Filter {
             }
         }
         String html = new String(bytes, cs);
-        if (!html.contains(MARKER) && html.contains("</head>")) {
-            String root = req.getContextPath() == null ? "" : req.getContextPath();
-            html = html.replace("</head>", TAG.replace("%s", root) + "</head>");
+        if ((!managePage || buf.getStatus() == HttpServletResponse.SC_OK)
+                && !html.contains(MARKER) && html.contains("</head>")) {
+            String script = managePage ? MANAGE_TAG : TAG;
+            html = html.replace("</head>", script.replace("%s", root) + "</head>");
             bytes = html.getBytes(cs);
             rsp.setContentLength(bytes.length);
         }
