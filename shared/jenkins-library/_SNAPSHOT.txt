@@ -1,6 +1,5 @@
 155 共享库 mirror 的只读快照。不要在这里改，改线上 mirror。
 来源：155 容器内 /var/jenkins_home/jenkins-library-mirror（宿主 /data/volumes/jenkins/jenkins-library-mirror），分支 master
-快照时间：2026-12-04
-快照提交：dea1c86 feat(notify): 提交人/合并人过滤机器署名并按邮箱用 Jenkins 名字；每张卡片加触发人
-回退标签：pre-phpbuildargs-20261204 → 7e64003（加 deploy.buildArgs 之前）
-完整：dea1c86dbc0b4672c451f985c69b8d93fbc64982
+快照时间：2026-12-08
+快照提交：3546f5d feat: 手动发布 ENV+BRANCH，关自动部署默认，测服放开非主分支
+回退标签：pre-manual-publish-20261208T061749Z → 1360c6c
