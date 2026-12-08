@@ -36,7 +36,7 @@ jenkins-/
 
 | 项目 | Jenkins 任务 | 语言 |
 |---|---|---|
-| martechmng-be | `ad-products/martechmng-be-ci` | Go |
+| martechmng-be | `ad-products/martechmng-be` | Go |
 | vega-api | `moyoung-service/vega-api` | Go |
 | sirius-proxy | `moyoung-service/sirius-proxy` | Go |
 | moy-requestly | `moyoung-service/moy-requestly` | Next.js |
