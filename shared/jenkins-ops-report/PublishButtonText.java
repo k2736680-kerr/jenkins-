@@ -10,7 +10,11 @@ import jenkins.model.ParameterizedJobMixIn;
 public class PublishButtonText extends AlternativeUiTextProvider {
     @Override
     public <T> String getText(Message<T> text, T context) {
-        if (text == ParameterizedJobMixIn.BUILD_NOW_TEXT && context instanceof Job) {
+        if (!(context instanceof Job)) {
+            return null;
+        }
+        if (text == ParameterizedJobMixIn.BUILD_NOW_TEXT
+                || text == ParameterizedJobMixIn.BUILD_WITH_PARAMETERS_TEXT) {
             return "发布";
         }
         return null;
