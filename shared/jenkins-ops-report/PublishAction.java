@@ -40,9 +40,9 @@ import org.kohsuke.stapler.interceptor.RequirePOST;
 import org.kohsuke.stapler.verb.GET;
 
 /**
- * 任务侧栏「发布」：先选测试服/正式服，再选分支，点发布触发 CI/CD。
+ * 真正的发布表单（环境 → 分支 → 发布）。
+ * 侧栏不单独占一行：原生「发布」链接仍走 /build，由 PublishRedirectFilter 转到本页。
  * 测服可选任意非主分支；正式服分支锁死主分支，流程仍是先测后正。
- * 仓库与分支信息来自共享库写入的 ops-targets.json.publish。
  */
 public class PublishAction implements Action {
     private static final Pattern SAFE_BRANCH = Pattern.compile("^[A-Za-z0-9._/-]+$");
@@ -60,7 +60,8 @@ public class PublishAction implements Action {
 
     @Override
     public String getIconFileName() {
-        return canPublish() ? "symbol-rocket" : null;
+        // 不在侧栏再挂一个「发布」，避免和原生入口重复
+        return null;
     }
 
     @Override

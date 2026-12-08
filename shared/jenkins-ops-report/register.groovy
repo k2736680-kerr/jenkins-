@@ -58,6 +58,10 @@ try {
         loader.loadClass('martech.ops.OpsHtmlInjectFilter').getMethod('install').invoke(null)
     } catch (Throwable ignored) {
     }
+    try {
+        loader.loadClass('martech.ops.PublishRedirectFilter').getMethod('install').invoke(null)
+    } catch (Throwable ignored) {
+    }
 
     println 'martech ops report ready'
 } catch (Throwable t) {

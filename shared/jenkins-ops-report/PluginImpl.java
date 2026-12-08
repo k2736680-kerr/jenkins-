@@ -23,6 +23,11 @@ public class PluginImpl extends Plugin {
         } catch (Exception e) {
             // non-fatal: stageview.js patch still covers Logs click
         }
+        try {
+            PublishRedirectFilter.install();
+        } catch (Exception e) {
+            // non-fatal: /build 仍可用旧参数页
+        }
         if (Jenkins.get().getDescriptor(OpsActionParameterDefinition.class) == null) {
             ParameterDefinition.all().add(new OpsActionParameterDefinition.DescriptorImpl());
         }

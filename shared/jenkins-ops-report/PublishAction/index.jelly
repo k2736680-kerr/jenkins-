@@ -8,7 +8,7 @@
           <div class="error">没有本任务的构建权限，不能发布。</div>
         </j:when>
         <j:otherwise>
-          <h1>发布 — ${it.job.displayName}</h1>
+          <h1>Pipeline ${it.job.displayName}</h1>
           <p>先选环境，再选分支，点「发布」后才会跑 CI/CD。推代码不会自动部署。</p>
           <j:set var="meta" value="${it.publishMeta}"/>
           <j:if test="${empty(meta.repo)}">
