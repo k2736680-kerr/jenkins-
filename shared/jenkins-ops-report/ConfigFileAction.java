@@ -3,6 +3,7 @@ package martech.ops;
 import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import hudson.model.Action;
+import hudson.model.Item;
 import hudson.model.Job;
 import hudson.model.User;
 import hudson.security.ACL;
@@ -33,7 +34,9 @@ import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 
 /**
- * 任务侧栏「配置文件」：项目管理员（ProdRelease）或 admin 查看 / 下载 / 修改测试服、正式服的配置文件。
+ * 任务侧栏「配置文件」：
+ *   测试服 — 项目用户（Build / TestRelease）可查看 / 下载 / 修改；
+ *   正式服 — 仅项目管理员（ProdRelease）或 admin。
  * 目标机信息来自共享库每次构建写的 JOB_DIR/ops-targets.json；用发布用的 SSH 凭据连接。
  * 改动前在目标机 STACK_DIR/.archive/config/ 留备份，写入后 compose up -d --force-recreate 并检查容器。
  * 每次查看、下载、修改记一行到 JOB_DIR/ops-config-audit.log（不记内容，只记 sha256）。
@@ -56,7 +59,7 @@ public class ConfigFileAction implements Action {
 
     @Override
     public String getIconFileName() {
-        return canManage() && !getTargets().isEmpty() ? "symbol-document-text" : null;
+        return canAccessAny() && !getTargets().isEmpty() ? "symbol-document-text" : null;
     }
 
     @Override
@@ -69,13 +72,54 @@ public class ConfigFileAction implements Action {
         return "config-file";
     }
 
+    /** 兼容旧 jelly：能进页面（至少能管测试服或正式服之一）。 */
     public boolean canManage() {
-        return OpsPermissions.canProdRelease(Jenkins.getAuthentication2(), job);
+        return canAccessAny();
     }
 
-    private void check() {
-        if (!canManage()) {
-            throw new hudson.security.AccessDeniedException3(Jenkins.getAuthentication2(), OpsPermissions.PROD_RELEASE);
+    public boolean canAccessAny() {
+        Map<String, Map<String, String>> t = getTargets();
+        if (t.containsKey("test") && canManageEnv("test")) {
+            return true;
+        }
+        if (t.containsKey("prod") && canManageEnv("prod")) {
+            return true;
+        }
+        // 还没有 targets 时：有构建权也能进页面看提示
+        return job.hasPermission(Item.BUILD) || OpsPermissions.canProdRelease(Jenkins.getAuthentication2(), job);
+    }
+
+    public boolean canManageEnv(String env) {
+        if ("prod".equals(env)) {
+            return OpsPermissions.canProdRelease(Jenkins.getAuthentication2(), job);
+        }
+        if ("test".equals(env)) {
+            return job.hasPermission(Item.BUILD)
+                    || OpsPermissions.canRelease(Jenkins.getAuthentication2(), job);
+        }
+        return false;
+    }
+
+    /** 页面默认打开的环境：优先测试服（有权限时）。 */
+    public String getDefaultEnv() {
+        Map<String, Map<String, String>> t = getTargets();
+        if (t.containsKey("test") && canManageEnv("test")) {
+            return "test";
+        }
+        if (t.containsKey("prod") && canManageEnv("prod")) {
+            return "prod";
+        }
+        return "";
+    }
+
+    private void check(String env) {
+        if (!canManageEnv(env)) {
+            if ("prod".equals(env)) {
+                throw new hudson.security.AccessDeniedException3(
+                        Jenkins.getAuthentication2(), OpsPermissions.PROD_RELEASE);
+            }
+            throw new hudson.security.AccessDeniedException3(
+                    Jenkins.getAuthentication2(), Item.BUILD);
         }
     }
 
@@ -139,7 +183,7 @@ public class ConfigFileAction implements Action {
 
     /** 页面用：读取当前内容。出错时返回以 # 开头的说明。 */
     public String read(String env) {
-        check();
+        check(env);
         try {
             Map<String, String> t = target(env);
             Result r = ssh(t, readScript(t));
@@ -154,7 +198,7 @@ public class ConfigFileAction implements Action {
     }
 
     public void doDownload(StaplerRequest2 req, StaplerResponse2 rsp, @QueryParameter("env") String env) throws IOException {
-        check();
+        check(env);
         Map<String, String> t = target(env);
         Result r;
         try {
@@ -182,7 +226,7 @@ public class ConfigFileAction implements Action {
                        @QueryParameter("content") String content,
                        @QueryParameter("note") String note,
                        @QueryParameter("confirm") String confirm) throws Exception {
-        check();
+        check(env);
         Map<String, String> t = target(env);
         String text = content == null ? "" : content.replace("\r\n", "\n").replace("\r", "\n");
         String why = note == null ? "" : note.trim().replace("\n", " ").replace("\r", " ");

@@ -11,7 +11,7 @@
  *   GIT_SHA / GIT_SUBJECT / GIT_AUTHOR / GIT_MERGER / CD_PROD_APPROVER / STARTER / CD_PR_NUMBER
  *
  * 事件：
- *   testAuto      test 分支 → 测试服已自动部署
+ *   testAuto      测服轨道 → 测试服已部署（人手动点发布）
  *   prPending     PR → 正式分支，验证通过，待点「发布到测试服」（args.prodBranch）
  *   testDeployed  正式分支 → 测试服部署成功，待发正式服
  *   prodDeployed  正式分支 → 正式服部署成功（配了 backup 时一并汇报备用服）
@@ -36,10 +36,10 @@ def call(String event, Map args = [:]) {
             card = [
                 result  : 'success',
                 envName : "${branch}→测试服",
-                headline: "【${branch} → 测试服】已自动部署",
-                who     : author ?: '自动',
-                whoLabel: '提交人',
-                rows    : [['合并人', merger], ['版本', sha], ['说明', subject]],
+                headline: "【${branch} → 测试服】已部署",
+                who     : author ?: '未知',
+                whoLabel: '写代码',
+                rows    : [['合分支', merger], ['版本', sha], ['说明', subject]],
             ]
             break
         case 'prPending':
@@ -49,7 +49,7 @@ def call(String event, Map args = [:]) {
                 envName : "PR→${pb}·待测发",
                 headline: "【PR → ${pb}】验证通过，待点「发布到测试服」",
                 who     : author ?: '未知',
-                whoLabel: '提交人',
+                whoLabel: '写代码',
                 rows    : [['PR', "#${txt(env.CD_PR_NUMBER)}"], ['版本', sha], ['说明', subject]],
                 tip     : '点 Jenkins「发布到测试服」后才会合并并部署。',
             ]
@@ -60,8 +60,8 @@ def call(String event, Map args = [:]) {
                 envName : "${branch}→测试服·待正式",
                 headline: "【${branch} → 测试服】部署成功，待发正式服",
                 who     : merger ?: (author ?: '未知'),
-                whoLabel: merger ? '合并人' : '提交人',
-                rows    : [['提交人', author], ['版本', sha], ['说明', subject]],
+                whoLabel: merger ? '合分支' : '写代码',
+                rows    : [['写代码', author], ['版本', sha], ['说明', subject]],
                 tip     : '验收通过后，到 Jenkins 点「发布正式服」。',
             ]
             break
@@ -70,7 +70,7 @@ def call(String event, Map args = [:]) {
             def backupTarget = txt(env.CD_BACKUP_TARGET)
             def backupOk = env.CD_BACKUP_DEPLOYED == 'true'
             def backupFailed = backupTarget && !backupOk
-            def rows = [['合并人', merger], ['提交人', author], ['版本', sha], ['说明', subject]]
+            def rows = [['合分支', merger], ['写代码', author], ['版本', sha], ['说明', subject]]
             if (backupTarget) {
                 rows << ['备用服', backupOk ? "成功（${backupTarget}）" : "失败（${backupTarget}，待补发）"]
             }
@@ -105,8 +105,8 @@ def call(String event, Map args = [:]) {
                 envName : envName,
                 headline: headline,
                 who     : approver ?: (merger ?: (author ?: (txt(env.STARTER) ?: '未知'))),
-                whoLabel: approver ? '发布人' : '提交人',
-                rows    : [['提交人', author], ['合并人', merger], ['版本', sha], ['说明', subject]],
+                whoLabel: approver ? '发布人' : '写代码',
+                rows    : [['写代码', author], ['合分支', merger], ['版本', sha], ['说明', subject]],
                 tip     : verified ? '镜像会回滚；库表迁移不自动撤销。' : '',
             ]
             break
@@ -119,7 +119,7 @@ def call(String event, Map args = [:]) {
                 headline: "已取消【${branch ?: track}】，停在${phase}",
                 who     : txt(env.STARTER) ?: 'GitHub/系统',
                 whoLabel: '发起人',
-                rows    : [['合并人', merger], ['提交人', author], ['版本', sha], ['说明', subject]],
+                rows    : [['合分支', merger], ['写代码', author], ['版本', sha], ['说明', subject]],
             ]
             break
         case 'mergeFailed':
@@ -140,8 +140,8 @@ def call(String event, Map args = [:]) {
     }
 
     // 每张卡片都写触发人；提交人是机器时，找人看触发人
-    if (trigger && !(card.rows ?: []).any { it instanceof List && it[0] == '触发人' }) {
-        card.rows = [['触发人', trigger]] + (card.rows ?: [])
+    if (trigger && !(card.rows ?: []).any { it instanceof List && it[0] == '点构建' }) {
+        card.rows = [['点构建', trigger]] + (card.rows ?: [])
     }
     card.credentialId = txt(args.credentialId) ?: 'dingtalk-webhook'
     card.project = txt(args.project) ?: 'app'

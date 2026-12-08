@@ -38,7 +38,8 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 
 ## 方案铁律
 
-- 分支：`test` → 测试服；`main`/`master` → 测试服 → **人工审批** → 正式服。
+- 发布：侧栏「发布」→ 选测试服/正式服 → 选分支 → 点发布。**推代码不自动部署**。
+- 测服：任意非主分支；正式：锁 `main`/`master`，先测服 → **人工审批** → 正式服。
 - 打包只在 build worker（02/03/04/05，必须一致，见 `shared/docs/节点说明-build-worker.md`）。155 和目标机不打包。
 - 正式镜像在审批前打好，审批后只拉取。
 - 镜像命名：`<仓库名>:<git-sha7>-<arch>`，arch 只写 `amd64` / `arm64`。
@@ -46,6 +47,7 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 - 流水线不迁表（共享库默认 `migrate: false`，任务里不写）。
 - 内网直连外网，**不装、不配任何代理**。
 - 正式机：`10.0.10.5`、`10.0.10.6`；martech 正式 Tailscale `100.105.26.78`，只有 155 连得通（`deployLabel: test-host`）。
+- 配置文件：测服项目用户可改；正式服仅项目管理员。
 
 ## AI 红线
 

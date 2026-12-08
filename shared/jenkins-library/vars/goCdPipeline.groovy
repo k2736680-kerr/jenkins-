@@ -1,30 +1,15 @@
 // Go 验证 + 发布（单任务）。
 //
-// testBranch：必须先向 test 提 PR。auto-ci 对当前 head 给出 No findings 后才允许构建，
-//   验证通过后自动部署测试服（无需点发布）。直接推 test 不构建。
-//   test 的合并由 webhook 在 AI 通过后自动完成。
+// 日常入口（2026-12-08）：侧栏「发布」→ 选测试服/正式服 → 选分支 → 点发布。
+//   测试服：任意非主分支；点发布后 CI → 镜像 → 部署测试服（不自动、不 webhook）。
+//   正式服：分支锁 prodBranch；先部署测试服 → 人工「发布正式服」→ 正式服。
 //
-// prodBranch 有两种入口：
-//   A) PR 模式（PR_NUMBER 有值，master 的 PR 验完发过来）：
-//      验证 PR head → 钉钉通知 + 等「发布到测试服」→ Jenkins 合并到 master
-//      → 对合并结果复验（方案 A，保证「验过的」=「部署的」）→ 部署测试服
-//      → 等「发布正式服」→ 正式服
-//   B) push 模式（直接 push master，或人工补跑）：
-//      验证 → 自动部署测试服 → 等「发布正式服」→ 正式服
-//
-// 人工卡点：PR 模式两次（开发点测发、有权限的人点正式）；push 模式一次（只听正式）。
-// enableProd 缺省 true（老项目不写，正式阶段照旧）。显式 false：不跑「审批正式」「部署正式服」；
-// 选到 prodBranch 时不构建、不部署，记 NOT_BUILT。
-// 合并用 GitHub API（squash）；复验失败时，若 master 仍停在本次合并提交就自动回退，否则只告警。
-// 正式机权限/账号与目录规范见《服务器目录标准.md》；未提供正式机信息前勿臆造部署账号。
+// 兼容：仍可读旧 BRANCH 推断轨道；PR_NUMBER 有值时走 PR 模式（合并复验，仅手工带参触发）。
+// enableProd 缺省 true。显式 false：不跑正式阶段；选正式服记 NOT_BUILT。
+// requireAiReview：仅当测服且分支=testBranch 时检查 AI；其他功能分支不拦。
 // 只要验证请用 goPipeline；本入口自带完整 pipeline{}，勿嵌进其他剧本。
 //
-// 钉钉：actionCard 卡片（关键词须含 GitHub）；构建日志走按钮；@ 对应人员（OIDC unionId）。
-//
-// 打包与部署（所有项目同一套，只靠参数区分）：
-//   验证通过后，在同一个工作区由 goImageBuild 在 worker 上打镜像并推仓库（PR 模式在合并复验后打）；
-//   部署阶段由 imageDeploy 渲染 compose，ssh 到目标机只做 pull + compose up，失败回滚上一版镜像。
-//   参数含义和默认值：goImageSettings.groovy；基础镜像：resources/go/base-images.json。
+// 打包与部署：goImageBuild 在 worker 打镜像；imageDeploy 到目标机只 pull + compose up。
 
 def call(Map cfg = [:]) {
     def resolved = goSettings(cfg)
@@ -81,7 +66,22 @@ def call(Map cfg = [:]) {
                 options { timeout(time: timeoutMin, unit: 'MINUTES') }
                 steps {
                     script {
-                        def useBranch = firstText(cfg.branch, params['BRANCH'], env.BRANCH_NAME, testBranch)
+                        def resolvedTrack = cdResolveTrack(
+                            testBranch: testBranch,
+                            prodBranch: prodBranch,
+                            enableProd: enableProd,
+                            env: params['ENV'],
+                            branch: firstText(cfg.branch, params['BRANCH'], env.BRANCH_NAME, testBranch),
+                        )
+                        if (resolvedTrack.notBuilt) {
+                            echo resolvedTrack.fatal
+                            currentBuild.result = 'NOT_BUILT'
+                            return
+                        }
+                        if (resolvedTrack.fatal) {
+                            error(resolvedTrack.fatal)
+                        }
+                        def useBranch = resolvedTrack.branch
                         goCheckout(
                             repo: repo,
                             credentialsId: credentialsId,
@@ -118,26 +118,18 @@ def call(Map cfg = [:]) {
                         }
 
                         def branchName = (env.GIT_BRANCH_NAME ?: useBranch).toString().trim()
+                        if (branchName == 'HEAD') {
+                            branchName = useBranch
+                        }
                         env.CD_BRANCH = branchName
+                        env.CD_TRACK = resolvedTrack.track
+                        env.CD_ENV_LABEL = resolvedTrack.envLabel
                         env.CD_TEST_TARGET = testDeployTarget
                         env.CD_PROD_TARGET = prodDeployTarget
                         env.CD_BACKUP_TARGET = img.envs.backup?.target ?: ''
                         env.CD_PR_MODE = prMode ? 'true' : 'false'
                         env.CD_PR_NUMBER = prNumber
                         env.CD_PR_VERIFIED_SHA = env.GIT_FULL ?: ''
-                        if (!enableProd && branchName == prodBranch) {
-                            echo "enableProd=false：本任务只发 testBranch（${testBranch}），${branchName} 不处理"
-                            currentBuild.result = 'NOT_BUILT'
-                            return
-                        } else if (branchName == prodBranch) {
-                            env.CD_TRACK = 'prod'
-                            env.CD_ENV_LABEL = '正式分支'
-                        } else if (branchName == testBranch) {
-                            env.CD_TRACK = 'test'
-                            env.CD_ENV_LABEL = '测试'
-                        } else {
-                            error("分支 ${branchName} 不在约定内（testBranch=${testBranch}, prodBranch=${prodBranch}）")
-                        }
                         // PR 模式验的是 PR head，不能当 master 已经更新
                         if (prMode && env.CD_TRACK == 'prod') {
                             env.CD_PR_MODE = 'true'
@@ -160,10 +152,11 @@ def call(Map cfg = [:]) {
                             }
                         }
 
-                        if (requireAiReview && env.CD_TRACK == 'test' && env.SKIP_DEPLOY != 'true') {
+                        // AI 门禁只拦「约定的 test 分支」；功能分支手动发测服不要求 AI
+                        if (requireAiReview && env.CD_TRACK == 'test' && branchName == testBranch && env.SKIP_DEPLOY != 'true') {
                             def gate = testAiGate(repo, credentialsId, env.GIT_FULL, testBranch)
                             if (gate != 'clean') {
-                                error("测试分支不构建：${aiGateReason(gate)}。请向 ${testBranch} 提 PR，等 auto-ci 结论为 No findings 后再自动合并。当前 ${env.GIT_SHA}。")
+                                error("测试分支不构建：${aiGateReason(gate)}。请向 ${testBranch} 提 PR，等 auto-ci 结论为 No findings。当前 ${env.GIT_SHA}。")
                             }
                             echo "AI review gate clean sha=${env.GIT_FULL}"
                         }
@@ -175,14 +168,13 @@ def call(Map cfg = [:]) {
                             echo "AI review gate clean (PR #${prNumber}) sha=${env.GIT_FULL}"
                         }
 
-                        // BUILD_ONLY=true：跑 CI，打镜像并推仓库，不部署
+                        // 运维后门（发布页不展示）：BUILD_ONLY / FORCE_BUILD / HEAD_SHA 仍可读
                         def buildOnly = params['BUILD_ONLY']?.toString() == 'true'
                         if (buildOnly) {
                             env.SKIP_DEPLOY = 'true'
                             env.BUILD_ONLY = 'true'
                             echo 'BUILD_ONLY=true, build and push image but skip deploy'
                         }
-                        // FORCE_BUILD 未配置时 params['FORCE_BUILD'] 为 null，?. 不会 NPE
                         if (params['FORCE_BUILD']?.toString() == 'true') {
                             env.CD_FORCE_BUILD = 'true'
                             echo 'FORCE_BUILD=true，同 commit 也重新构建镜像'

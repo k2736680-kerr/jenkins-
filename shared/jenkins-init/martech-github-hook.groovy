@@ -1,10 +1,8 @@
 // GitHub -> Jenkins。NPS 只转发 /github-webhook/，所以逻辑挂在这个地址上。
-// test：必须向 test 提 PR。auto-ci 对当前 head 给出 No findings 后自动 squash 合并，
-//       这次合并产生的 push 才构建并自动部署。直接推 test 不构建。
-// master：向 master 提 PR。auto-ci 给出 No findings 后只触发「验 PR 代码」，不合并；
-//       开发在 Jenkins 点「发布到测试服」时才由流水线合并并复验，再自动测发。
-//       push master 仍触发完整 CD（先自动测发，正式前点一次）。
-// pull_request 本身不构建。
+// 2026-12-08 起：不再因 webhook 自动排队构建/部署（方案 A）。
+//   发布一律人手动：任务侧栏「发布」→ 选环境/分支 → 点发布。
+//   仍可保留 AI 审 PR / 自动 squash 合并到 test（不触发 Jenkins）。
+//   queue() / queueJob() 直接返回 manual-publish-required，不 scheduleBuild。
 import jakarta.servlet.Filter
 import jakarta.servlet.FilterChain
 import jakarta.servlet.FilterConfig
@@ -451,55 +449,20 @@ class MartechGithubHookFilter implements Filter {
     }
 
     private String queueJob(String jobName, String branch, String headSha, String noteText) {
-        def ctx = ACL.as2(ACL.SYSTEM2)
-        try {
-            def job = Jenkins.get().getItemByFullName(jobName)
-            if (job == null || !job.isBuildable()) {
-                return 'job-unavailable'
-            }
-            def params = new ParametersAction([
-                new StringParameterValue('BRANCH', branch),
-                new StringParameterValue('HEAD_SHA', headSha ?: ''),
-                new BooleanParameterValue('VERIFY_ONLY', false),
-                new BooleanParameterValue('BUILD_ONLY', false),
-            ])
-            def cause = new CauseAction(new Cause.RemoteCause('jenkins-hook.test.moyoung.com', noteText))
-            def future = job.scheduleBuild2(0, params, cause)
-            return future == null ? 'not-queued' : 'queued'
-        } finally {
-            ctx.close()
-        }
+        // 2026-12-08：不再自动排队；人去侧栏「发布」点。
+        note("auto-deploy-disabled job=${jobName} branch=${branch} sha=${(headSha ?: '').take(12)} note=${noteText}")
+        return 'manual-publish-required'
     }
 
     private String queue(String branch, String baseSha, String headSha, boolean verifyOnly, String noteText) {
         return queue(branch, baseSha, headSha, verifyOnly, noteText, '', '')
     }
 
-    /** prNumber 非空时走 PR 模式：验证 PR 代码，合并与否由 Jenkins 里的审批决定。 */
+    /** 2026-12-08：不再因 webhook 排队构建；保留方法签名以免其它调用处改挂。 */
     private String queue(String branch, String baseSha, String headSha, boolean verifyOnly,
                          String noteText, String prNumber, String prBase) {
-        // GitHub 调用是匿名的。拿任务和入队要换成系统身份，不然项目矩阵权限会挡住。
-        def ctx = ACL.as2(ACL.SYSTEM2)
-        try {
-            def job = Jenkins.get().getItemByFullName(JOB)
-            if (job == null || !job.isBuildable()) {
-                return 'job-unavailable'
-            }
-            def params = new ParametersAction([
-                new StringParameterValue('BRANCH', branch),
-                new StringParameterValue('BASE_SHA', baseSha),
-                new StringParameterValue('HEAD_SHA', headSha),
-                new BooleanParameterValue('VERIFY_ONLY', verifyOnly),
-                new StringParameterValue('PR_NUMBER', prNumber ?: ''),
-                new StringParameterValue('PR_BASE', prBase ?: ''),
-                new BooleanParameterValue('FLOW_TEST', false)
-            ])
-            def cause = new CauseAction(new Cause.RemoteCause('jenkins-hook.test.moyoung.com', noteText))
-            def future = job.scheduleBuild2(0, params, cause)
-            return future == null ? 'not-queued' : 'queued'
-        } finally {
-            ctx.close()
-        }
+        note("auto-deploy-disabled job=${JOB} branch=${branch} pr=${prNumber ?: '-'} note=${noteText}")
+        return 'manual-publish-required'
     }
 
     private String webhookSecret() {

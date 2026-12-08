@@ -1,0 +1,88 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:f="/lib/form">
+  <l:layout title="发布 - ${it.job.displayName}" noresearch="true">
+    <st:include it="${it.job}" page="sidepanel.jelly"/>
+    <l:main-panel>
+      <j:choose>
+        <j:when test="${!it.canPublish()}">
+          <div class="error">没有本任务的构建权限，不能发布。</div>
+        </j:when>
+        <j:otherwise>
+          <h1>发布 — ${it.job.displayName}</h1>
+          <p>先选环境，再选分支，点「发布」后才会跑 CI/CD。推代码不会自动部署。</p>
+          <j:set var="meta" value="${it.publishMeta}"/>
+          <j:if test="${empty(meta.repo)}">
+            <div class="warning" style="margin:12px 0;padding:8px;border:1px solid #f0ad4e;background:#fcf8e3">
+              还没有仓库信息。请先用任意方式跑通一次构建（共享库会写入 ops-targets.json），之后这里才能列出远端分支。
+            </div>
+          </j:if>
+          <f:form method="post" action="run" name="publish">
+            <f:entry title="环境">
+              <label style="margin-right:16px">
+                <input type="radio" name="env" value="test" checked="true" id="pub-env-test"/> 测试服
+              </label>
+              <j:if test="${it.enableProd}">
+                <label>
+                  <input type="radio" name="env" value="prod" id="pub-env-prod"/> 正式服
+                  <span class="help-inline">（先部署测试服，再由项目管理员点「发布正式服」）</span>
+                </label>
+              </j:if>
+            </f:entry>
+            <f:entry title="分支">
+              <select name="branch" id="pub-branch" class="jenkins-select__input" style="min-width:280px"
+                      data-prod-branch="${it.prodBranch}">
+                <j:forEach var="b" items="${it.testBranches}">
+                  <option value="${b}" selected="${b == it.testBranch ? 'true' : null}">${b}</option>
+                </j:forEach>
+              </select>
+              <div class="help-inline" id="pub-branch-help">
+                测试服可选任意非主分支（已排除 <code>${it.prodBranch}</code>）。正式服固定主分支。
+              </div>
+            </f:entry>
+            <f:entry>
+              <div style="margin-top:16px">
+                <button type="submit" class="jenkins-button jenkins-button--primary">发布</button>
+                <a class="jenkins-button" href="${it.job.absoluteUrl}" style="margin-left:8px">取消</a>
+              </div>
+            </f:entry>
+          </f:form>
+          <script>
+            (function () {
+              var testSelect = document.getElementById('pub-branch');
+              var prodBranch = testSelect.getAttribute('data-prod-branch') || 'main';
+              var testOptions = [];
+              for (var i = 0; i &lt; testSelect.options.length; i++) {
+                testOptions.push(testSelect.options[i].value);
+              }
+              function setEnv(env) {
+                while (testSelect.options.length) testSelect.remove(0);
+                if (env === 'prod') {
+                  var o = document.createElement('option');
+                  o.value = prodBranch;
+                  o.text = prodBranch;
+                  o.selected = true;
+                  testSelect.add(o);
+                  document.getElementById('pub-branch-help').textContent =
+                    '正式服分支固定为 ' + prodBranch + '，流程：先部署测试服 → 人工审批 → 正式服。';
+                } else {
+                  for (var j = 0; j &lt; testOptions.length; j++) {
+                    var opt = document.createElement('option');
+                    opt.value = testOptions[j];
+                    opt.text = testOptions[j];
+                    testSelect.add(opt);
+                  }
+                  document.getElementById('pub-branch-help').textContent =
+                    '测试服可选任意非主分支（已排除 ' + prodBranch + '）。';
+                }
+              }
+              var radios = document.querySelectorAll('input[name=env]');
+              for (var r = 0; r &lt; radios.length; r++) {
+                radios[r].addEventListener('change', function (ev) { setEnv(ev.target.value); });
+              }
+            })();
+          </script>
+        </j:otherwise>
+      </j:choose>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>

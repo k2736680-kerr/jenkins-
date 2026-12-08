@@ -16,6 +16,7 @@ mkdir -p "$BUILD/classes/martech/ops/OpsActionParameterDefinition" \
          "$BUILD/classes/martech/ops/ProjectAccessAction" \
          "$BUILD/classes/martech/ops/ConfigFileAction" \
          "$BUILD/classes/martech/ops/OpsPanelAction" \
+         "$BUILD/classes/martech/ops/PublishAction" \
          "$BUILD/src/martech/ops"
 
 cp "$ROOT"/*.java "$BUILD/src/martech/ops/"
@@ -35,6 +36,7 @@ cp "$ROOT/ConfigFileAction/index.jelly" "$BUILD/classes/martech/ops/ConfigFileAc
 cp "$ROOT/ConfigFileAction/result.jelly" "$BUILD/classes/martech/ops/ConfigFileAction/result.jelly"
 cp "$ROOT/OpsPanelAction/index.jelly" "$BUILD/classes/martech/ops/OpsPanelAction/index.jelly"
 cp "$ROOT/OpsPanelAction/result.jelly" "$BUILD/classes/martech/ops/OpsPanelAction/result.jelly"
+cp "$ROOT/PublishAction/index.jelly" "$BUILD/classes/martech/ops/PublishAction/index.jelly"
 cp "$ROOT/ops.sh" "$BUILD/classes/martech/ops/ops.sh"
 
 # Caller must export CP=colon-separated compile classpath
@@ -46,7 +48,7 @@ cat > "$BUILD/MANIFEST.MF" <<EOF
 Manifest-Version: 1.0
 Short-Name: martech-ops-report
 Long-Name: Martech Ops Report
-Plugin-Version: 1.36
+Plugin-Version: 1.37
 Jenkins-Version: 2.479.1
 Jenkins-ClassFilter-Whitelisted: true
 Plugin-Class: martech.ops.PluginImpl

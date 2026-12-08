@@ -52,7 +52,22 @@ def call(Map cfg = [:]) {
                 options { timeout(time: timeoutMin, unit: 'MINUTES') }
                 steps {
                     script {
-                        def useBranch = firstText(cfg.branch, params['BRANCH'], env.BRANCH_NAME, testBranch)
+                        def resolvedTrack = cdResolveTrack(
+                            testBranch: testBranch,
+                            prodBranch: prodBranch,
+                            enableProd: enableProd,
+                            env: params['ENV'],
+                            branch: firstText(cfg.branch, params['BRANCH'], env.BRANCH_NAME, testBranch),
+                        )
+                        if (resolvedTrack.notBuilt) {
+                            echo resolvedTrack.fatal
+                            currentBuild.result = 'NOT_BUILT'
+                            return
+                        }
+                        if (resolvedTrack.fatal) {
+                            error(resolvedTrack.fatal)
+                        }
+                        def useBranch = resolvedTrack.branch
                         goCheckout(repo: repo, credentialsId: credentialsId, branch: useBranch)
 
                         // 检出后才知道 Dockerfile，CI 镜像在这里补齐
@@ -76,19 +91,16 @@ def call(Map cfg = [:]) {
                         }
 
                         def branchName = (env.GIT_BRANCH_NAME ?: useBranch).toString().trim()
+                        if (branchName == 'HEAD') {
+                            branchName = useBranch
+                        }
                         env.CD_BRANCH = branchName
+                        env.CD_TRACK = resolvedTrack.track
+                        env.CD_ENV_LABEL = resolvedTrack.envLabel
                         env.CD_TEST_TARGET = img.envs.test.target
                         env.CD_PROD_TARGET = img.envs.prod.target
                         env.CD_BACKUP_TARGET = img.envs.backup?.target ?: ''
-                        if (branchName == prodBranch) {
-                            env.CD_TRACK = 'prod'
-                            env.CD_ENV_LABEL = '正式分支'
-                        } else if (branchName == testBranch) {
-                            env.CD_TRACK = 'test'
-                            env.CD_ENV_LABEL = '测试'
-                        } else {
-                            error("分支 ${branchName} 不在约定内（testBranch=${testBranch}, prodBranch=${prodBranch}）")
-                        }
+                        // 运维后门（发布页不展示）
                         if (params['BACKUP_ONLY']?.toString() == 'true') {
                             env.CD_BACKUP_ONLY = 'true'
                             echo 'BACKUP_ONLY=true，本次只发备用服'

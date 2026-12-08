@@ -106,8 +106,17 @@ def record(Map img, Map cfg = [:]) {
         def appLogDir = (cfg.ops instanceof Map && cfg.ops.containsKey('appLogDir'))
             ? (cfg.ops.appLogDir ?: '').toString()
             : '/var/www/html/storage/logs'
+        def testBranch = (cfg.testBranch ?: 'test').toString()
+        def prodBranch = (cfg.prodBranch ?: 'main').toString()
+        def publish = [
+            repo         : (cfg.repo ?: '').toString(),
+            credentialsId: (cfg.credentialsId ?: '').toString(),
+            testBranch   : testBranch,
+            prodBranch   : prodBranch,
+            enableProd   : enableProd,
+        ]
         def text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(
-            [project: img.project.toString(), configFile: file, appLogDir: appLogDir, envs: envs]))
+            [project: img.project.toString(), configFile: file, appLogDir: appLogDir, envs: envs, publish: publish]))
         def f = new File(job.rootDir, 'ops-targets.json')
         if (!f.exists() || f.text != text) {
             f.text = text
