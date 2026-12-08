@@ -116,6 +116,10 @@ public final class OpsHtmlInjectFilter implements Filter {
                 || uri.contains("/martech-ops")) {
             return false;
         }
+        // 任务首页 + 发布/运维/配置文件页都要注侧栏精简脚本
+        if (uri.matches(".*/job/[^/]+/(publish|ops-panel|config-file)/?")) {
+            return true;
+        }
         // .../job/<name> or .../job/<name>/
         return uri.matches(".*/job/[^/]+/?");
     }
