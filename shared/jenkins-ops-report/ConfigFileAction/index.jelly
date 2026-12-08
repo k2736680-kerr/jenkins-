@@ -50,10 +50,34 @@
           </j:choose>
           <h2>最近记录</h2>
           <j:choose>
-            <j:when test="${it.audit.isEmpty()}"><p>暂无。</p></j:when>
+            <j:when test="${it.auditRows.isEmpty()}"><p>暂无。</p></j:when>
             <j:otherwise>
-              <pre style="white-space:pre-wrap"><j:forEach var="a" items="${it.audit}">${a}
-</j:forEach></pre>
+              <table class="jenkins-table sortable" style="width:100%;margin-top:8px">
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>环境</th>
+                    <th>操作</th>
+                    <th>用户</th>
+                    <th>结果</th>
+                    <th>sha256</th>
+                    <th>说明</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <j:forEach var="a" items="${it.auditRows}">
+                    <tr>
+                      <td style="white-space:nowrap">${a.time}</td>
+                      <td>${a.env}</td>
+                      <td>${a.op}</td>
+                      <td>${a.who}</td>
+                      <td>${a.result}</td>
+                      <td><code>${a.sha}</code></td>
+                      <td>${a.note}</td>
+                    </tr>
+                  </j:forEach>
+                </tbody>
+              </table>
             </j:otherwise>
           </j:choose>
         </j:otherwise>

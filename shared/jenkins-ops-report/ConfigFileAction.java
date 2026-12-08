@@ -259,18 +259,85 @@ public class ConfigFileAction implements Action {
     }
 
     public List<String> getAudit() {
+        List<AuditRow> rows = getAuditRows();
+        List<String> out = new ArrayList<>(rows.size());
+        for (AuditRow r : rows) {
+            out.add(r.raw);
+        }
+        return out;
+    }
+
+    /** 最近记录表格行（新→旧，最多 20 条）。 */
+    public List<AuditRow> getAuditRows() {
         File f = new File(job.getRootDir(), "ops-config-audit.log");
         if (!f.isFile()) {
             return Collections.emptyList();
         }
         try {
             List<String> lines = Files.readAllLines(f.toPath(), StandardCharsets.UTF_8);
-            List<String> out = new ArrayList<>(lines.subList(Math.max(0, lines.size() - 20), lines.size()));
-            Collections.reverse(out);
+            List<String> slice = new ArrayList<>(lines.subList(Math.max(0, lines.size() - 20), lines.size()));
+            Collections.reverse(slice);
+            List<AuditRow> out = new ArrayList<>(slice.size());
+            for (String line : slice) {
+                if (line == null || line.isBlank()) {
+                    continue;
+                }
+                out.add(AuditRow.parse(line.trim()));
+            }
             return out;
         } catch (IOException e) {
             return Collections.emptyList();
         }
+    }
+
+    public static final class AuditRow {
+        public final String raw;
+        public final String time;
+        public final String env;
+        public final String op;
+        public final String who;
+        public final String result;
+        public final String sha;
+        public final String note;
+
+        AuditRow(String raw, String time, String env, String op, String who, String result, String sha, String note) {
+            this.raw = raw;
+            this.time = time;
+            this.env = env;
+            this.op = op;
+            this.who = who;
+            this.result = result;
+            this.sha = sha;
+            this.note = note;
+        }
+
+        static AuditRow parse(String line) {
+            String[] p = line.split(" \\| ", -1);
+            String time = p.length > 0 ? p[0] : "";
+            String env = p.length > 1 ? p[1] : "";
+            String op = p.length > 2 ? p[2] : "";
+            String who = p.length > 3 ? p[3] : "";
+            String result = p.length > 4 ? p[4] : "";
+            String sha = "";
+            String note = "";
+            if (p.length > 5) {
+                String s = p[5];
+                sha = s.startsWith("sha256=") ? s.substring("sha256=".length()) : s;
+            }
+            if (p.length > 6) {
+                note = p[6];
+            }
+            return new AuditRow(line, time, env, op, who, result, sha, note);
+        }
+
+        public String getRaw() { return raw; }
+        public String getTime() { return time; }
+        public String getEnv() { return env; }
+        public String getOp() { return op; }
+        public String getWho() { return who; }
+        public String getResult() { return result; }
+        public String getSha() { return sha; }
+        public String getNote() { return note; }
     }
 
     synchronized void audit(String env, String op, String note, String sha, String result) {
