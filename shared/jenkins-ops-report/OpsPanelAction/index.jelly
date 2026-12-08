@@ -14,6 +14,9 @@
         </j:when>
         <j:otherwise>
           <p>点按钮直接执行，结果显示在下一页。不改代码、不发布。测试服可重启；正式服重启仅项目管理员。</p>
+          <j:if test="${it.targets['prod'] == null}">
+            <p style="color:var(--text-color-secondary,#666)">当前任务没有正式服目标（未开正式服或尚未写入目标机信息），因此不显示正式服日志 / 健康检查 / 重启。</p>
+          </j:if>
           <j:forEach var="e" items="${it.targets.keySet()}">
             <j:set var="t" value="${it.targets.get(e)}"/>
             <j:set var="allowRestart" value="${e == 'test' || it.canProd()}"/>
