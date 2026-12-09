@@ -29,15 +29,23 @@
             </j:when>
             <j:when test="${it.targets.get(envName) != null}">
               <j:set var="t" value="${it.targets.get(envName)}"/>
+              <j:set var="cfg" value="${it.readState(envName)}"/>
               <p>
                 <strong>${t.label}</strong>：<code>${t.user}@${t.host}:${t.path}</code>
-                　<a href="download?env=${envName}">下载</a>
+                <j:if test="${cfg.state == 'ok'}">　<a href="download?env=${envName}">下载</a></j:if>
               </p>
-              <p>保存后会先在目标机 <code>${t.stackDir}/.archive/config/</code> 备份原文件，再重建这个项目的容器（约 1 分钟）。</p>
+              <j:if test="${cfg.state == 'missing'}">
+                <div class="warning" style="margin:8px 0">目标机上还没有这个文件（第一次配置）。在下面填好后保存，会新建这个文件（权限 600）。这个环境还没部署过时只保存不重启，之后去侧栏「发布」部署。</div>
+              </j:if>
+              <j:if test="${cfg.state == 'error'}">
+                <div class="error" style="margin:8px 0">读取失败，暂不能保存：${cfg.error}</div>
+              </j:if>
+              <p>保存后会先在目标机 <code>${t.stackDir}/.archive/config/</code> 备份原文件，再重建这个项目的容器（约 1 分钟）。还没部署过的环境只保存，不重启。</p>
+              <j:if test="${cfg.state != 'error'}">
               <f:form method="post" action="save" name="save">
                 <input type="hidden" name="env" value="${envName}"/>
                 <textarea name="content" class="jenkins-input" spellcheck="false"
-                          style="width:100%;height:480px;font-family:monospace;font-size:13px">${it.read(envName)}</textarea>
+                          style="width:100%;height:480px;font-family:monospace;font-size:13px">${cfg.text}</textarea>
                 <f:entry title="修改说明（必填）">
                   <input type="text" name="note" class="jenkins-input" maxlength="200"/>
                 </f:entry>
@@ -46,6 +54,7 @@
                 </f:entry>
                 <f:submit value="保存并重启${t.label}"/>
               </f:form>
+              </j:if>
             </j:when>
           </j:choose>
           <h2>最近记录</h2>

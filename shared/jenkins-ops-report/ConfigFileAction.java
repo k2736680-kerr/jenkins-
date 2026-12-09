@@ -46,6 +46,8 @@ public class ConfigFileAction implements Action {
     private static final Pattern SAFE_NAME = Pattern.compile("^[A-Za-z0-9_.-]+$");
     private static final Pattern SAFE_HOST = Pattern.compile("^[A-Za-z0-9.-]+$");
     private static final int MAX_BYTES = 512 * 1024;
+    /** readScript 在文件不存在时输出的标记。 */
+    static final String NO_FILE = "__OPS_CONFIG_NO_FILE__";
 
     private final transient Job<?, ?> job;
 
@@ -190,11 +192,47 @@ public class ConfigFileAction implements Action {
             if (r.code != 0) {
                 return "# 读取失败（退出码 " + r.code + "）：\n# " + r.out.replace("\n", "\n# ");
             }
+            if (NO_FILE.equals(r.out.trim())) {
+                return "";
+            }
             audit(env, "查看", "", sha(r.out), "ok");
             return r.out;
         } catch (Exception e) {
             return "# 读取失败：" + e.getMessage();
         }
+    }
+
+    /**
+     * 页面用：读取当前内容和状态。state = ok / missing / error。
+     * missing：目标机还没有这个文件（第一次配置），编辑框给空内容，保存时会新建。
+     * error：读不到（SSH、权限等），页面不显示保存按钮，免得把报错文字写进配置。
+     */
+    public Map<String, String> readState(String env) {
+        check(env);
+        Map<String, String> out = new LinkedHashMap<>();
+        try {
+            Map<String, String> t = target(env);
+            Result r = ssh(t, readScript(t));
+            if (r.code != 0) {
+                out.put("state", "error");
+                out.put("text", "");
+                out.put("error", "退出码 " + r.code + "：" + r.out);
+                return out;
+            }
+            if (NO_FILE.equals(r.out.trim())) {
+                out.put("state", "missing");
+                out.put("text", "");
+                return out;
+            }
+            audit(env, "查看", "", sha(r.out), "ok");
+            out.put("state", "ok");
+            out.put("text", r.out);
+        } catch (Exception e) {
+            out.put("state", "error");
+            out.put("text", "");
+            out.put("error", String.valueOf(e.getMessage()));
+        }
+        return out;
     }
 
     public void doDownload(StaplerRequest2 req, StaplerResponse2 rsp, @QueryParameter("env") String env) throws IOException {
@@ -209,6 +247,10 @@ public class ConfigFileAction implements Action {
         }
         if (r.code != 0) {
             rsp.sendError(500, r.out);
+            return;
+        }
+        if (NO_FILE.equals(r.out.trim())) {
+            rsp.sendError(404, "目标机上还没有这个配置文件");
             return;
         }
         audit(env, "下载", "", sha(r.out), "ok");
@@ -248,7 +290,10 @@ public class ConfigFileAction implements Action {
             Result r = ssh(t, writeScript(t, text));
             out = r.out;
             ok = r.code == 0 && out.contains("CONFIG_SAVE_OK");
-            msg = ok ? t.get("label") + "配置已写入，容器已重建并检查通过。" : t.get("label") + "保存失败，见下方输出。";
+            boolean first = out.contains("CONFIG_SAVE_OK_NO_STACK");
+            msg = !ok ? t.get("label") + "保存失败，见下方输出。"
+                    : first ? t.get("label") + "配置已保存。这个环境还没部署过，没有重启；去侧栏「发布」部署即可。"
+                    : t.get("label") + "配置已写入，容器已重建并检查通过。";
             audit(env, "修改", why, sha(text), ok ? "ok" : "fail:" + r.code);
         }
         req.setAttribute("env", env);
@@ -372,7 +417,8 @@ public class ConfigFileAction implements Action {
     private static String readScript(Map<String, String> t) {
         return "set -euo pipefail\n"
                 + "F='" + t.get("path") + "'\n"
-                + "[ -f \"$F\" ] || { echo \"找不到 $F\" >&2; exit 3; }\n"
+                + "if [ ! -e \"$F\" ]; then echo '" + NO_FILE + "'; exit 0; fi\n"
+                + "[ -f \"$F\" ] || { echo \"$F 不是普通文件\" >&2; exit 3; }\n"
                 + "cat \"$F\"\n";
     }
 
@@ -386,15 +432,17 @@ public class ConfigFileAction implements Action {
                 + "[ -S \"$rt/docker.sock\" ] && export XDG_RUNTIME_DIR=$rt DOCKER_HOST=unix://$rt/docker.sock; fi\n"
                 + "compose() { if docker compose version >/dev/null 2>&1; then docker compose --project-name \"$P\" \"$@\"; "
                 + "else docker-compose --project-name \"$P\" \"$@\"; fi; }\n"
+                + "mkdir -p \"$S\" \"$(dirname \"$F\")\"\n"
                 + "cd \"$S\"\n"
-                + "[ -f docker-compose.yaml ] || { echo \"$S 没有 docker-compose.yaml\" >&2; exit 3; }\n"
                 + "ts=$(date +%Y%m%d-%H%M%S)\n"
                 + "mkdir -p .archive/config\n"
                 + "if [ -f \"$F\" ]; then cp -p \"$F\" \".archive/config/$N.$ts\"; log \"备份 $S/.archive/config/$N.$ts\"; fi\n"
                 + "base64 -d > \".archive/config/.$N.new\" <<'B64'\n" + b64 + "\nB64\n"
                 + "if [ -f \"$F\" ]; then cat \".archive/config/.$N.new\" > \"$F\"; rm -f \".archive/config/.$N.new\"; else mv \".archive/config/.$N.new\" \"$F\"; fi\n"
                 + "log \"已写入 $F\"\n"
-                + "ls -1t .archive/config/\"$N\".* 2>/dev/null | tail -n +31 | xargs -r rm -f\n"
+                + "{ ls -1t .archive/config/\"$N\".* 2>/dev/null || true; } | tail -n +31 | xargs -r rm -f\n"
+                + "if [ ! -f docker-compose.yaml ]; then log \"$S 还没有 docker-compose.yaml（这个环境还没部署过），只保存，不重启\"; "
+                + "ls -l \"$F\"; echo CONFIG_SAVE_OK_NO_STACK; exit 0; fi\n"
                 + "compose up -d --force-recreate 2>&1\n"
                 + "for i in $(seq 1 24); do sleep 5; "
                 + "bad=$(compose ps -a --format '{{.Name}}|{{.State}}|{{.Health}}' | awk -F'|' '$2!=\"running\" || $3==\"unhealthy\" || $3==\"starting\"' | wc -l); "

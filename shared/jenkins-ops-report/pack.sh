@@ -48,7 +48,7 @@ cat > "$BUILD/MANIFEST.MF" <<EOF
 Manifest-Version: 1.0
 Short-Name: martech-ops-report
 Long-Name: Martech Ops Report
-Plugin-Version: 1.42
+Plugin-Version: 1.43
 Jenkins-Version: 2.479.1
 Jenkins-ClassFilter-Whitelisted: true
 Plugin-Class: martech.ops.PluginImpl
