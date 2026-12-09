@@ -11,7 +11,7 @@ def cdBranch = (params.BRANCH ?: 'test').toString().trim()
 def ghPushCauses = currentBuild.getBuildCauses('com.cloudbees.jenkins.GitHubPushCause')
 if (!opsAction.handles() && ghPushCauses && !ghPushCauses.isEmpty()) {
     def pushed = null
-    node('test-host') {
+    node('build') {
         withCredentials([usernamePassword(credentialsId: 'github-token', usernameVariable: 'GH_USER', passwordVariable: 'GH_TOKEN')]) {
             sh '''#!/bin/bash
 set -euo pipefail
@@ -67,7 +67,7 @@ goCdPipeline(
     branch            : cdBranch,
     testBranch        : 'test',
     prodBranch        : 'master',
-    // 正式机 100.105.26.78:8722 已从 worker-02/03/04/05 用 prod-ssh 实测可登录且 docker 可用（2026-12-07）。部署不再钉死 155。
+    // 正式机 100.105.26.78:8722 已从 build worker 用 prod-ssh 实测可登录且 docker 可用（2026-12-07）。部署不再钉死 155。
     deployLabel       : 'build',
     // CI 容器（含 git/make）；多阶段 Go 版本看 Dockerfile ARG，不由流水线盖掉
     image             : 'moyoung-cn-guangzhou.cr.volces.com/service/go-build:1.26-r2',
