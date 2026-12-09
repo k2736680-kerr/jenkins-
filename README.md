@@ -39,6 +39,7 @@ jenkins-/
 | 项目 | Jenkins 任务 | 语言 |
 |---|---|---|
 | martechmng-be | `ad-products/martechmng-be` | Go |
+| activity-core | `ad-products/activity-core` | Go |
 | vega-api | `biz-products/vega/vega-api` | Go |
 | sirius-proxy | `biz-products/sirius/sirius-proxy` | Go |
 | moy-requestly | `biz-products/moy-requestly` | Next.js |
