@@ -1,0 +1,44 @@
+// Jenkins 任务 ad-products/alnair 的流水线脚本快照（创建任务前验收稿）。
+@Library('jenkins-library@master') _
+
+properties([parameters(goParams(testBranch: 'dev', prodBranch: 'master'))])
+
+goCdPipeline(
+    projectName         : 'alnair',
+    repo                : 'git@codeup.aliyun.com:5f53a99c6207a1a8b17fadc3/moyoung/alnair.git',
+    credentialsId       : 'git-mario',
+    testBranch          : 'dev',
+    prodBranch          : 'master',
+    enableProd          : false,
+    requireAiReview     : false,
+
+    testCmd             : 'go mod verify && go vet ./... && go test ./... && go build ./...',
+    checkMigrations     : false,
+    env                 : [
+        GOPROXY: 'https://goproxy.cn,direct',
+    ],
+    dingtalkCredential  : 'dingtalk-webhook',
+    registryCredential  : 'volcengine-registry',
+
+    imageRepo           : 'moyoung-cn-guangzhou.cr.volces.com/service/alnair',
+    build               : [
+        dockerfile            : 'Dockerfile',
+        goImageFromDockerfile : true,
+        entry                 : 'alnair-ad-api',
+    ],
+
+    test                : [ target: 'test-214', host: '10.0.80.214', sshUser: 'deploy',
+                            sshCredential: 'vega-test-ssh', publishPort: '18081', platform: 'linux/amd64' ],
+
+    deploy              : [
+        containerPort : '8081',
+        composeFile   : 'docker/docker-compose.yaml',
+        requireFiles  : [ '{stackDir}/.env', '{stackDir}/config.yaml', '{stackDir}/redis.yaml', '{stackDir}/otel.yaml' ],
+        services      : [
+            [ name: 'app',
+              container: 'alnair-app',
+              health: [type: 'http', path: '/hello', ok: [200]] ],
+        ],
+        healthWaitSec : 120,
+    ],
+)
