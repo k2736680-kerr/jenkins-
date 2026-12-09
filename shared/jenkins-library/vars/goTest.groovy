@@ -2,7 +2,9 @@
 
 def call(Map cfg = [:]) {
     def resolved = goSettings(cfg)
-    def testCmd = "git config --global --add safe.directory /src && " + resolved.testCmd
+    // 有 git 才设置 safe.directory。官方 alpine 没有 git，无条件执行会以 127 失败。
+    // git config 失败仍失败（不用 || true），后面的测试失败也不会被这次判断吞掉。
+    def testCmd = 'if command -v git >/dev/null 2>&1; then git config --global --add safe.directory /src; fi && ' + resolved.testCmd
     dockerTest(
         image: resolved.image,
         testCmd: testCmd,

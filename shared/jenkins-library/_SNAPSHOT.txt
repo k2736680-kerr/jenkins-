@@ -1,8 +1,11 @@
-155 共享库 mirror 的只读快照。不要在这里改，改线上 mirror。
+155 共享库 mirror 的只读快照。执行来源是线上 mirror，不是本目录。
 来源：155 容器内 /var/jenkins_home/jenkins-library-mirror（宿主 /data/volumes/jenkins/jenkins-library-mirror），分支 master
 快照时间：2026-12-08
 快照提交：3546f5d feat: 手动发布 ENV+BRANCH，关自动部署默认，测服放开非主分支
 回退标签：pre-manual-publish-20261208T061749Z → 1360c6c
+
+2026-12-09：只同步了 vars/goTest.groovy，与 mirror 2d9cc7f 一致（有 git 才设置 safe.directory）。
+回退标签在 mirror：pre-gotest-skip-git-20261209 → 9e01235。其余文件仍是 2026-12-08 快照，不是 mirror 全量。
 
 2026-12-08 核对：PHP、Go 相关文件与线上一致。
 本快照还缺线上的：vars/python*（5 个）、examples/pythonCd.Jenkinsfile、examples/docker-compose.python.yaml；
