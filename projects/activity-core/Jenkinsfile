@@ -11,7 +11,9 @@ goCdPipeline(
     enableProd        : false,
     requireAiReview   : false,
 
-    image             : 'golang:1.26.10-alpine',
+    // 共享库 goTest 会先执行 `git config --global --add safe.directory /src`，
+    // 官方 alpine 镜像没有 git；五台 worker 已统一构建带 git 的同版本 CI 镜像。
+    image             : 'activity-core-ci:go1.26.10-alpine-git',
     testCmd           : 'go test -count=1 ./...',
     env               : [GOPROXY: 'https://goproxy.cn,direct'],
 
