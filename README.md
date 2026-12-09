@@ -13,6 +13,7 @@
 | `shared/docs/固定动作说明.md` | 侧栏「运维」「配置文件」 |
 | `shared/docs/代码仓库清单.md` | 各项目仓库、端口、服务器 |
 | `shared/docs/PHP项目接入指南.md` | 给外部同事：PHP 项目接入 Jenkins 的完整说明 |
+| `shared/docs/新项目接入提示词模板.md` | AI 出接入提示词：先核对什么、填空表、完整模板 |
 
 ## 目录
 
