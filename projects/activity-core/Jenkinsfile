@@ -1,0 +1,50 @@
+@Library('jenkins-library@master') _
+
+properties([parameters(goParams(testBranch: 'test', prodBranch: 'master'))])
+
+goCdPipeline(
+    projectName       : 'activity-core',
+    repo              : 'https://github.com/Ad-Quanta/activity-core.git',
+    credentialsId     : 'github-token',
+    testBranch        : 'test',
+    prodBranch        : 'master',
+    enableProd        : false,
+    requireAiReview   : false,
+
+    image             : 'golang:1.26.10-alpine',
+    testCmd           : 'go test -count=1 ./...',
+    env               : [GOPROXY: 'https://goproxy.cn,direct'],
+
+    registryCredential: 'volcengine-registry',
+    dingtalkCredential: 'dingtalk-webhook',
+    imageRepo         : 'moyoung-cn-guangzhou.cr.volces.com/ad_products/activity-core',
+
+    build             : [
+        dockerfile           : 'Dockerfile',
+        goImageFromDockerfile: true,
+        entry                : 'activity-core',
+        runtimeImage         : 'moyoung-cn-guangzhou.cr.volces.com/service/go-runtime:alpine3.20-r4-{arch}',
+    ],
+    test              : [
+        target       : 'test-214',
+        host         : '10.0.80.214',
+        sshUser      : 'deploy',
+        sshCredential: 'vega-test-ssh',
+        platform     : 'linux/amd64',
+        publishPort  : '18090',
+    ],
+    deploy            : [
+        containerPort: '18090',
+        composeFile  : 'docker/docker-compose.yaml',
+        healthWaitSec: 120,
+        services     : [[
+            name     : 'app',
+            container: 'activity-core-app',
+            health   : [type: 'http', path: '/healthz', ok: [200]],
+        ]],
+    ],
+    ops               : [
+        configFile : 'config.yaml',
+        configPaths: [test: '/data/stacks/activity-core/config.yaml'],
+    ],
+)
