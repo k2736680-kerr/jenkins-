@@ -20,7 +20,7 @@
 | 启动脚本 | 155 `/data/stacks/jenkins/deploy/init.groovy.d/`；本仓 `shared/jenkins-init/` 是副本（`security.groovy` 含密码，不进本仓） |
 | 插件 martech-ops-report | 源码维护在 `Ad-Quanta/jenkins-platform`（本仓 `shared/jenkins-ops-report/` 为快照），由 `jenkins-platform` 流水线编译并更新到 155 `plugins/martech-ops-report.jpi` |
 
-任务共 19 个（2026-12-10 核对）：`ad-products/` 下 activity-core、alnair、martechmng-be；`ai-products/python-insight`；`biz-products/` 下 alphecca-grpc、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api；`biz-products/sirius/` 下 sirius-grpc、sirius-proxy；`biz-products/spica/` 下 spica、spica-go；`biz-products/vega/` 下 vega-api、vega-server；`jenkins-platform/jenkins-platform`（另有空文件夹 `middleware`）。共享库除 vega-server（`@bytebase-v5`，Frank 维护）、weather-api（`@v6`）、martechmng-be（`@v7`）外都用 `@master`。
+任务共 19 个（2026-12-10 核对）：`ad-products/` 下 activity-core、alnair、martechmng-be；`ai-products/python-insight`；`biz-products/` 下 alphecca-grpc、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api；`biz-products/sirius/` 下 sirius-grpc、sirius-proxy；`biz-products/spica/` 下 spica、spica-go；`biz-products/vega/` 下 vega-api、vega-server；`jenkins-platform/jenkins-platform`。共享库除 vega-server（`@bytebase-v5`，Frank 维护）、weather-api（`@v6`）、martechmng-be（`@v7`）外都用 `@master`。
 
 **改文件夹名或移动任务后**，要同步：角色范围（Role Strategy）、`martech-github-hook.groovy` 里的任务路径、文档。
 
