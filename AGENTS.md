@@ -54,7 +54,7 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 
 - **Git 署名**：代用户提交一律 `git -c user.name=kerr -c user.email=kerr@moyoung.com commit`。本仓已设仓库级署名；共享库 mirror 不设默认署名，每次写 `-c`。禁止 `kerr-ai`、`kiro`、`r18*`、`jenkins-*`、`ci`、`ops`、`go-image-*`、`root`、`*@local` 等，也不要加 `Co-authored-by: Cursor`。规则见通用规则「提交署名」。
 - **Jenkins 账号**：建任务、触发构建、调 API 一律用 kerr（`secrets/jenkins.env` 的 `JENKINS_USER` + `JENKINS_API_TOKEN`）。不用 admin，不新建用户。kerr 做不了的停下告诉用户。
-- 不推 `main`/`master`，不强推，不代点「发布正式服」。
+- 未经用户明确授权不推 `main`/`master`；**经用户明确授权合并后可普通合并并推送 `main`/`master`**。始终禁止强推，始终不代点「发布正式服」。
 - 改权限、新建任务、动线上方案前，先给清单并经用户同意，先备份。
 - 不在文档、提交、构建日志里写明文密码、token、webhook；凭据只写文件名。
 - Jenkins 任务描述是公共面板，不写调试状态。
