@@ -1,7 +1,8 @@
 // 在当前工作区执行 docker 测试。调用前必须已经检出代码。
 // docker pull 走 daemon：worker 上 daemon 若未配代理，直连 Docker Hub 常失败。
 // 短名/官方库镜像拉失败时，自动改走 daoCloud 镜像源再 tag 回原名。
-// 私有仓（*.volces.com）在提供 registryCredential 时先 docker login。
+// 私有仓（*.volces.com / *.cr.volces.com）在提供 registryCredential 时用独立临时 DOCKER_CONFIG 登录；
+// login 之后 pull 失败则直接失败，不再走 DaoCloud / docker.io library 回退。
 // 注意：脚本必须是 POSIX sh（agent 上 sh 常为 dash），禁止 bash 数组/嵌套函数。
 
 def call(Map cfg = [:]) {
@@ -31,10 +32,22 @@ def call(Map cfg = [:]) {
                   echo "pull: \$img"
                   case "\$img" in
                     *.volces.com/*|*.cr.volces.com/*)
+                      dcfg="\$(mktemp -d)"
+                      rc=1
                       if [ -n "\${REGISTRY_PASSWORD:-}" ] && [ -n "\${REGISTRY_USER:-}" ]; then
                         host="\${img%%/*}"
-                        printf '%s' "\$REGISTRY_PASSWORD" | docker login "\$host" --username "\$REGISTRY_USER" --password-stdin >/dev/null || true
+                        if printf '%s' "\$REGISTRY_PASSWORD" | DOCKER_CONFIG="\$dcfg" docker login "\$host" --username "\$REGISTRY_USER" --password-stdin >/dev/null; then
+                          DOCKER_CONFIG="\$dcfg" docker pull "\$img" && rc=0 || rc=\$?
+                        fi
+                      else
+                        DOCKER_CONFIG="\$dcfg" docker pull "\$img" && rc=0 || rc=\$?
                       fi
+                      rm -rf "\$dcfg"
+                      if [ "\$rc" -eq 0 ]; then
+                        return 0
+                      fi
+                      echo "private registry pull failed, no mirror fallback: \$img"
+                      return 1
                       ;;
                   esac
                   if docker pull "\$img"; then

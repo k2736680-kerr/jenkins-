@@ -7,7 +7,10 @@
 2026-12-09：只同步了 vars/goTest.groovy，与 mirror 2d9cc7f 一致（有 git 才设置 safe.directory）。
 回退标签在 mirror：pre-gotest-skip-git-20261209 → 9e01235。其余文件仍是 2026-12-08 快照，不是 mirror 全量。
 
+2026-12-10：同步了 vars/dockerTest.groovy，与 mirror 2881103 一致（拉私有仓 *.volces.com/*.cr.volces.com 时使用独立临时 DOCKER_CONFIG，避免受 worker 容器内 /home/jenkins/.docker 属主影响）。
+回退标签在 mirror：pre-dockertest-config-20261210 → 08488e5。
+
 2026-12-08 核对：PHP、Go 相关文件与线上一致。
 本快照还缺线上的：vars/python*（5 个）、examples/pythonCd.Jenkinsfile、examples/docker-compose.python.yaml；
-与线上不同：vars/dockerTest.groovy、vars/nextjsImageBuild.groovy、vars/nextjsSettings.groovy。
+与线上不同：vars/nextjsImageBuild.groovy、vars/nextjsSettings.groovy。
 （AI 同步时被本机安全规则拦下，需人工从 155 拷回。）

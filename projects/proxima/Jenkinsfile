@@ -1,4 +1,4 @@
-// Jenkins 任务 biz-products/proxima 的流水线脚本快照（2026-12-08 从 155 读取）。改线上以 Jenkins 为准。
+// Jenkins 任务 biz-products/proxima 的流水线脚本快照（2026-12-10 从 155 读取，已适配备用服）。改线上以 Jenkins 为准。
 @Library('jenkins-library@master') _
 
 // proxima（PHP 多容器：app + scheduler）：业务仓根 Dockerfile（ARG TARGETARCH）+ docker/
@@ -57,5 +57,18 @@ phpCdPipeline(
         platform     : 'linux/arm64',
         publishPort  : '18004',
         hostGateway  : 'host-gateway',
+    ],
+    backup            : [
+        target       : 'backup-mini',
+        host         : '113.105.118.50',
+        sshPort      : '22000',
+        sshCredential: 'prod-deploy-ssh',
+        sshUser      : 'mario',
+        stackDir     : '/Users/mario/docker/proxima',
+        volumeRoot   : '/Users/mario/docker/proxima/volume',
+        platform     : 'linux/arm64',
+        publishPort  : '60004',
+        hostGateway  : 'host-gateway',
+        migrate      : false,
     ],
 )

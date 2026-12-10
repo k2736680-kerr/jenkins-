@@ -44,8 +44,12 @@ check_image golang:1.26.1
 check_image golang:1.27.4
 check_image moyoung-cn-guangzhou.cr.volces.com/service/go-runtime:alpine3.20-r4-amd64
 check_image moyoung-cn-guangzhou.cr.volces.com/service/go-runtime:alpine3.20-r4-arm64
+check_image moyoung-cn-guangzhou.cr.volces.com/service/php-ci:composer2-r1-amd64
 check_image moyoung-cn-guangzhou.cr.volces.com/service/php-runtime:8.5-fpm-nginx-amd64
 check_image moyoung-cn-guangzhou.cr.volces.com/service/php-runtime:8.5-fpm-nginx-arm64
+check_image moyoung-cn-guangzhou.cr.volces.com/service/php-runtime:8.5-fpm-nginx-jre17-amd64
+check_image moyoung-cn-guangzhou.cr.volces.com/service/php-runtime:8.5-hyperf-amd64
+check_image moyoung-cn-guangzhou.cr.volces.com/service/php-runtime:8.5-hyperf-arm64
 
 for tool in curl git sha256sum gzip tar; do
     if command -v "$tool" >/dev/null 2>&1; then
