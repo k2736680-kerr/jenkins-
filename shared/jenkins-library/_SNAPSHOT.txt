@@ -1,16 +1,10 @@
 155 共享库 mirror 的只读快照。执行来源是线上 mirror，不是本目录。
 来源：155 容器内 /var/jenkins_home/jenkins-library-mirror（宿主 /data/volumes/jenkins/jenkins-library-mirror），分支 master
-快照时间：2026-12-08
-快照提交：3546f5d feat: 手动发布 ENV+BRANCH，关自动部署默认，测服放开非主分支
-回退标签：pre-manual-publish-20261208T061749Z → 1360c6c
+快照时间：2026-12-10
+快照提交：2881103 fix(dockerTest): use temp DOCKER_CONFIG for private registry pull
+回退标签：pre-dockertest-config-20261210 → 08488e5
 
-2026-12-09：只同步了 vars/goTest.groovy，与 mirror 2d9cc7f 一致（有 git 才设置 safe.directory）。
-回退标签在 mirror：pre-gotest-skip-git-20261209 → 9e01235。其余文件仍是 2026-12-08 快照，不是 mirror 全量。
-
-2026-12-10：同步了 vars/dockerTest.groovy，与 mirror 2881103 一致（拉私有仓 *.volces.com/*.cr.volces.com 时使用独立临时 DOCKER_CONFIG，避免受 worker 容器内 /home/jenkins/.docker 属主影响）。
-回退标签在 mirror：pre-dockertest-config-20261210 → 08488e5。
-
-2026-12-08 核对：PHP、Go 相关文件与线上一致。
-本快照还缺线上的：vars/python*（5 个）、examples/pythonCd.Jenkinsfile、examples/docker-compose.python.yaml；
-与线上不同：vars/nextjsImageBuild.groovy、vars/nextjsSettings.groovy。
-（AI 同步时被本机安全规则拦下，需人工从 155 拷回。）
+2026-12-10 晚间核对与同步：
+- 已从 155 mirror 全量同步（不含 `.git` 与 `resources/*.bak-20261209T072824Z` 临时备份）。
+- 包含：Bytebase（`vars/bytebaseMigration.groovy`、`resources/bytebase-cutover.json`、`resources/bytebase-migrate.py`）、Python 模板（`vars/python*.groovy` 5 个、`examples/pythonCd.Jenkinsfile`、`examples/docker-compose.python.yaml`）、Next.js 更新、Go/PHP 与 `dockerTest.groovy` 修复（`2881103`）。
+- 155 mirror 除 `master` 外另有任务引用分支/标签：`v6`（`9e01235`，`weather-api`）、`v7`（`08488e5`，`martechmng-be`）、`bytebase-v5`（`8599f1a`，`vega-server`）。

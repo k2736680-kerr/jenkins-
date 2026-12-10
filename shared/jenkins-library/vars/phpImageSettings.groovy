@@ -58,7 +58,7 @@ def normalize(Map cfg) {
             : (cfg.migrate == true || cfg.migrate?.toString() == 'true')
         def migrateCmd = txt(raw.migrateCmd, cfg.migrateCmd, 'php artisan migrate --force')
         // 迁表：切容器前用新镜像跑一次。失败不切换（deploy.sh 的 pre-deploy 语义）
-        def preDeploy = migrate ? [cmd: migrateCmd, network: txt(d.migrateNetwork, 'bridge')] : [:]
+        def preDeploy = migrate ? [cmd: migrateCmd, migration: true, network: txt(d.migrateNetwork, 'bridge')] : [:]
         envs[name] = [
             name              : name,
             target            : txt(raw.target, name),

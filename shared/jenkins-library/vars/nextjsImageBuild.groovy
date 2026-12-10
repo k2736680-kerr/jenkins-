@@ -159,6 +159,9 @@ def buildOne(Map e, String image) {
                 }
                 trap 'docker logout "$REGISTRY_HOST" >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
                 retry_cmd "docker login $REGISTRY_HOST" 5 5 -- docker_login_one "$REGISTRY_HOST"
+                # 国内源：build 上下文根写 .npmrc，供 Dockerfile 内 npm ci 使用
+                printf 'registry=https://registry.npmmirror.com\n' > .npmrc
+                echo "wrote .npmrc registry=https://registry.npmmirror.com"
                 echo "buildx build ${IMAGE} platform=${PLATFORM} -f ${DOCKERFILE} ${EXTRA_BUILD_ARGS}"
                 # shellcheck disable=SC2086
                 set -- $EXTRA_BUILD_ARGS

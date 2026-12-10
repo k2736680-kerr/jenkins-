@@ -44,6 +44,7 @@ jenkins-/
 | sirius-proxy | `biz-products/sirius/sirius-proxy` | Go |
 | moy-requestly | `biz-products/moy-requestly` | Next.js |
 | vega-server | `biz-products/vega/vega-server` | PHP |
+| weather-api | `biz-products/weather-api` | Go |
 | fusionhub | `biz-products/fusionhub` | PHP |
 | deneb | `biz-products/deneb` | PHP |
 | phact | `biz-products/phact` | PHP |

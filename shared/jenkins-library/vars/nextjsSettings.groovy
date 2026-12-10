@@ -14,6 +14,8 @@ def defaultNextjsCiCmd() {
     return '''
 set -eu
 echo "== CI npm ci =="
+npm config set registry https://registry.npmmirror.com
+echo "npm registry=$(npm config get registry)"
 npm ci
 echo "== CI db:generate (if present) =="
 npm run --if-present db:generate

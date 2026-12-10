@@ -22,6 +22,10 @@ def call(Map img, String envName) {
         error("${envName} 环境缺少 host / sshCredential / publishPort")
     }
     def d = e.deploy
+    def migratedByBytebase = bytebaseMigration(img.project, envName)
+    if (migratedByBytebase && d.preDeploy?.migration == true) {
+        d = d + [preDeploy: [:]]
+    }
     def work = ".image-deploy-${envName}"
     sh "rm -rf '${work}' && mkdir -p '${work}'"
 

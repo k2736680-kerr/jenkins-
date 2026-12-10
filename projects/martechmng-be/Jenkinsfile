@@ -1,5 +1,5 @@
 // Jenkins 任务 ad-products/martechmng-be 的流水线脚本快照（2026-12-08 从 155 读取）。改线上以 Jenkins 为准。
-@Library('jenkins-library@master') _
+@Library('jenkins-library@v7') _
 
 // martechmng-be：和其他项目同一套（2026-12-02 统一）。
 //   构建 = 发布：goCdPipeline 测试服 → 审批 → 正式服（webhook 也是它）
@@ -67,7 +67,7 @@ goCdPipeline(
     branch            : cdBranch,
     testBranch        : 'test',
     prodBranch        : 'master',
-    // 正式机 100.105.26.78:8722 已从 build worker 用 prod-ssh 实测可登录且 docker 可用（2026-12-07）。部署不再钉死 155。
+    // 正式机 100.105.26.78:8722 已从 worker-02/03/04/05 用 prod-ssh 实测可登录且 docker 可用（2026-12-07）。部署不再钉死 155。
     deployLabel       : 'build',
     // CI 容器（含 git/make）；多阶段 Go 版本看 Dockerfile ARG，不由流水线盖掉
     image             : 'moyoung-cn-guangzhou.cr.volces.com/service/go-build:1.26-r2',

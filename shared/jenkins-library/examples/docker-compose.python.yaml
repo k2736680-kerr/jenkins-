@@ -1,0 +1,22 @@
+# Python 单容器范本（新项目照抄改参数）。业务仓路径：docker/docker-compose.yaml
+# 现网 INI .env 用 volume 挂载；不要改成 env_file。
+# 日志：stdout/stderr → Docker json-file（100m×3）→ 机上 edge；禁止挂 logs 卷。
+# 单容器 naming：container_name = 项目名（不加 -app）；多容器才用 <项目>-<服务>。
+name: __NAME__
+
+services:
+  app:
+    image: __IMAGE__
+    container_name: __NAME__
+    restart: unless-stopped
+    volumes:
+      - __STACK_DIR__/.env:/app/.env:ro
+    environment:
+      SERVICE_VERSION: "__GIT_SHA__"
+    ports:
+      - "__PUBLISH_PORT__:8000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "3"

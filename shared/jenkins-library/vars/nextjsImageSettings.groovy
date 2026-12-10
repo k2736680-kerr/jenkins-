@@ -54,7 +54,7 @@ def normalize(Map cfg) {
         def migrate = (raw.migrate != null) ? (raw.migrate == true || raw.migrate?.toString() == 'true')
             : (cfg.migrate == true || cfg.migrate?.toString() == 'true')
         def migrateCmd = txt(raw.migrateCmd, cfg.migrateCmd, 'npx prisma migrate deploy')
-        def preDeploy = migrate ? [cmd: migrateCmd, network: txt(d.migrateNetwork, 'bridge')] : [:]
+        def preDeploy = migrate ? [cmd: migrateCmd, migration: true, network: txt(d.migrateNetwork, 'bridge')] : [:]
         def services = []
         if (d.services instanceof List) {
             services = d.services

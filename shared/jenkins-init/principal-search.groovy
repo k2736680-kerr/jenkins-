@@ -2,7 +2,7 @@
 // 原理：给 auth-commons 的 PrincipalSearchProvider 扩展点注册一个提供者，
 // Role Strategy 检测到后会把输入框变成搜索框。只搜已登录过 Jenkins 的人。
 // 后台存的仍是钉钉编号，只是页面上按名字找。
-// 部署：155 的 /home/hadoop/Projects/jenkins-deploy/init.groovy.d/（Jenkins 重启自动加载），
+// 部署：155 的 /data/stacks/jenkins/deploy/init.groovy.d/（Jenkins 重启自动加载），
 // 改完可在脚本控制台跑一次立即生效，不用重启。
 import hudson.ExtensionList
 import hudson.model.User

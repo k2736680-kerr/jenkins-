@@ -766,6 +766,7 @@ def stashComposeForDeploy(Map img) {
     if (!fileExists(cf)) {
         error("业务仓缺少 compose：${cf}（deploy.composeFile）")
     }
+    bytebaseMigration.pack(img.project)
     stash name: 'go-image-compose', includes: cf
     env.CD_COMPOSE_STASHED = 'true'
     echo "stashed compose for deploy agents: ${cf}"

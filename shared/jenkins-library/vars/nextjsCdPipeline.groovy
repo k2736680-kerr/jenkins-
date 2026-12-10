@@ -131,6 +131,7 @@ def call(Map cfg = [:]) {
                             if (hf) {
                                 includes << hf
                             }
+                            bytebaseMigration.pack(img.project)
                             stash name: stashName, includes: includes.unique().join(',')
                             echo "stashed deploy assets: ${includes.unique().join(', ')}"
 
