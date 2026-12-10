@@ -53,6 +53,7 @@ jenkins-/
 | alphecca-grpc | `biz-products/alphecca-grpc` | PHP（Hyperf） |
 | spica | `biz-products/spica/spica`、`spica-go` | PHP + Go |
 | python-insight | `ai-products/python-insight` | Python |
+| jenkins-platform | `jenkins-platform/jenkins-platform` | Jenkins 插件 + Groovy + Docker |
 
 外部同事接入 PHP 项目：`shared/docs/PHP项目接入指南.md`。
 

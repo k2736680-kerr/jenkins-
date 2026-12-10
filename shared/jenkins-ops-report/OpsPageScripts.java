@@ -2,7 +2,16 @@ package martech.ops;
 
 import hudson.Extension;
 import hudson.model.RootAction;
+import hudson.model.User;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import jenkins.model.Jenkins;
+import net.sf.json.JSONArray;
+import net.sf.json.JSONObject;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 
@@ -67,5 +76,84 @@ public class OpsPageScripts implements RootAction {
         rsp.setContentType("application/javascript;charset=UTF-8");
         rsp.setHeader("Cache-Control", "no-store, max-age=0");
         rsp.getWriter().write(JS);
+    }
+
+    private static final Set<String> HIDDEN_USERS =
+            Set.of("SYSTEM", "anonymous", "unknown", "noreply", "jenkins", "root");
+
+    /**
+     * 角色分配页人员 LIKE 模糊搜索：支持空查询、1 个字（如「陈」）与任意子串匹配已有用户。
+     */
+    public void doPrincipalSearch(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
+        Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+        String rawQuery = req.getParameter("q");
+        String query = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.ROOT);
+        String type = req.getParameter("type");
+        JSONArray results = new JSONArray();
+        if (!"GROUP".equalsIgnoreCase(type)) {
+            List<User> matched = new ArrayList<>();
+            for (User u : User.getAll()) {
+                if (u == null) {
+                    continue;
+                }
+                String id = u.getId();
+                if (id == null || id.isEmpty() || HIDDEN_USERS.contains(id)) {
+                    continue;
+                }
+                String name = u.getFullName();
+                if (name == null || name.isBlank()) {
+                    name = id;
+                }
+                String nameLower = name.toLowerCase(Locale.ROOT);
+                String idLower = id.toLowerCase(Locale.ROOT);
+                if (query.isEmpty() || nameLower.contains(query) || idLower.contains(query)) {
+                    matched.add(u);
+                }
+            }
+            matched.sort(Comparator
+                    .comparingInt((User u) -> matchRank(u, query))
+                    .thenComparing(u -> {
+                        String n = u.getFullName();
+                        return (n == null || n.isBlank() ? u.getId() : n).toLowerCase(Locale.ROOT);
+                    }));
+            int limit = 30;
+            for (int i = 0; i < matched.size() && i < limit; i++) {
+                User u = matched.get(i);
+                String id = u.getId();
+                String name = u.getFullName();
+                if (name == null || name.isBlank()) {
+                    name = id;
+                }
+                JSONObject item = new JSONObject();
+                item.put("sid", id);
+                item.put("type", "USER");
+                item.put("displayName", name);
+                item.put("description", name.equals(id) ? null : id);
+                item.put("avatarUrl", null);
+                results.add(item);
+            }
+        }
+        JSONObject payload = new JSONObject();
+        payload.put("results", results);
+        rsp.setStatus(200);
+        rsp.setContentType("application/json;charset=UTF-8");
+        rsp.setHeader("Cache-Control", "no-store, max-age=0");
+        rsp.getWriter().write(payload.toString());
+    }
+
+    private static int matchRank(User u, String query) {
+        if (query.isEmpty()) {
+            return 2;
+        }
+        String id = u.getId().toLowerCase(Locale.ROOT);
+        String name = (u.getFullName() == null || u.getFullName().isBlank() ? u.getId() : u.getFullName())
+                .toLowerCase(Locale.ROOT);
+        if (name.equals(query) || id.equals(query)) {
+            return 0;
+        }
+        if (name.startsWith(query) || id.startsWith(query)) {
+            return 1;
+        }
+        return 2;
     }
 }

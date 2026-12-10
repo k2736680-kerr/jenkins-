@@ -1,7 +1,13 @@
 (function () {
-  if (!/\/manage\/?$/.test(location.pathname)) return;
-
   var mapExact = {
+    'Manage Jenkins': '管理 Jenkins',
+    'My Views': '我的视图',
+    'Account': '账号',
+    'Preferences': '偏好设置',
+    'Experiments': '实验功能',
+    'Sign out': '退出登录',
+    'About Jenkins': '关于 Jenkins',
+    'See the version and license information.': '查看版本与许可信息。',
     'System Configuration': '系统配置',
     'Security': '安全',
     'Status Information': '状态信息',
@@ -52,7 +58,6 @@
 
   function rewriteElementText(el) {
     if (!el) return;
-    // Prefer rewriting own text nodes; for leaf-like titles use textContent
     if (el.children.length === 0) {
       var t = (el.textContent || '').trim();
       if (mapExact[t]) {
@@ -70,46 +75,18 @@
     }
   }
 
-  function markScriptApproval() {
-    var nodes = document.querySelectorAll('a, div, section, article');
-    for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i];
-      var href = el.getAttribute && (el.getAttribute('href') || '');
-      var text = el.textContent || '';
-      var hit = (href && href.indexOf('scriptApproval') >= 0) ||
-        text.indexOf('进程内脚本审批') >= 0 ||
-        text.indexOf('In-process Script Approval') >= 0;
-      if (!hit) continue;
-      // climb to card-ish container
-      var card = el.closest ? (el.closest('.jenkins-management-apps__item, .jenkins-management-link, a.jenkins-button, a') || el) : el;
-      card.style.outline = '2px solid #d32f2f';
-      card.style.outlineOffset = '4px';
-      card.style.background = 'rgba(211,47,47,0.10)';
-      card.style.borderRadius = '8px';
-      var titles = card.querySelectorAll('dt, h2, h3, .jenkins-management-apps__title, .jenkins-management-link__title, .jenkins-!-font-bold');
-      titles.forEach(function (t) {
-        if (/进程内脚本审批|In-process Script Approval/.test(t.textContent || '')) {
-          t.style.color = '#d32f2f';
-          t.style.fontWeight = '700';
-        }
-      });
-      var fonts = card.querySelectorAll('font[color="red"], font[color=\'red\']');
-      fonts.forEach(function (f) {
-        f.style.color = '#d32f2f';
-        f.style.fontWeight = '700';
-      });
-    }
-  }
-
   function run() {
-    var root = document.getElementById('main-panel') || document.body;
-    rewriteElementText(root);
-    markScriptApproval();
+    if (/\/manage\/?$/.test(location.pathname)) {
+      rewriteElementText(document.getElementById('main-panel') || document.body);
+    }
+    document.querySelectorAll('.jenkins-breadcrumbs, #breadcrumbs, header, .jenkins-header, .jenkins-dropdown').forEach(function (el) {
+      rewriteElementText(el);
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run);
   else run();
-  // Jenkins may hydrate late
+  document.addEventListener('click', function () { setTimeout(run, 50); });
   setTimeout(run, 300);
   setTimeout(run, 1200);
 })();

@@ -1,0 +1,188 @@
+// Jenkins 自身管控与定制更新流水线（在 build worker 节点打包，经人工审批后更新 155）
+@Library('jenkins-library@master') _
+
+properties([parameters(goParams(testBranch: 'test', prodBranch: 'main'))])
+
+def PROJECT_NAME = 'jenkins-platform'
+def IMAGE_REPO = 'moyoung-cn-guangzhou.cr.volces.com/service/jenkins-platform'
+def REPO_URL = 'https://github.com/Ad-Quanta/jenkins-platform.git'
+def CRED_ID = 'github-token'
+def REGISTRY_CRED = 'volcengine-registry'
+def DINGTALK_CRED = 'dingtalk-webhook'
+def DEPLOY_CRED = 'martech-test-ssh'                             // worker -> hadoop@10.0.30.155
+def TARGET_HOST = '10.0.30.155'
+def TARGET_USER = 'hadoop'
+
+def envChoice = (params.ENV ?: 'test').toString().trim()
+def reqBranch = (params.BRANCH ?: (envChoice == 'prod' ? 'main' : 'test')).toString().trim()
+def forceBuild = (params.FORCE_BUILD == true || params.FORCE_BUILD?.toString() == 'true')
+
+if (envChoice == 'prod' && reqBranch != 'main') {
+    error("正式更新只能发布 main 分支（当前选择: ${reqBranch}）")
+}
+if (envChoice == 'test' && reqBranch == 'main') {
+    error('测试构建禁止直接选 main，请选择非主分支；更新线上 155 请选正式服')
+}
+
+node('build') {
+    env.STARTER = opsAction.starterName()
+    env.CD_TRACK = envChoice
+    env.CD_BRANCH = reqBranch
+    env.CD_ENV_LABEL = (envChoice == 'prod') ? '正式' : '测试'
+    opsAction.record(
+        [
+            project: PROJECT_NAME,
+            envs: [
+                prod: [host: TARGET_HOST, sshPort: '22', sshUser: TARGET_USER, sshCredential: DEPLOY_CRED, stackDir: '/data/stacks/jenkins'],
+            ],
+        ],
+        [
+            repo: REPO_URL,
+            credentialsId: CRED_ID,
+            testBranch: 'test',
+            prodBranch: 'main',
+            enableProd: true,
+            ops: [configFile: '.env', appLogDir: ''],
+        ]
+    )
+    timestamps {
+        def sha7 = ''
+        def fullSha = ''
+        def imageTag = ''
+
+        try {
+            stage('检出与校验') {
+                goCheckout(repo: REPO_URL, credentialsId: CRED_ID, branch: reqBranch)
+                sha7 = sh(script: 'git rev-parse --short=7 HEAD', returnStdout: true).trim()
+                fullSha = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
+                imageTag = "${IMAGE_REPO}:${sha7}-amd64"
+                currentBuild.displayName = "#${env.BUILD_NUMBER} ${envChoice} ${reqBranch} ${sha7}"
+
+                sh '''#!/bin/bash
+                    set -euo pipefail
+                    if grep -rnE "(crrepa123|BEGIN (RSA|OPENSSH) PRIVATE KEY)" init.groovy.d/ plugin/ docker/; then
+                      echo "ERROR: detected sensitive literal in repo"
+                      exit 1
+                    fi
+                    bash -n scripts/build-plugin.sh
+                    bash -n scripts/deploy-155.sh
+                    bash -n plugin/martech-ops-report/pack.sh
+                '''
+            }
+
+            stage('编译插件并打包镜像') {
+                writeFile file: '.docker-push-repair.sh', text: libraryResource('scripts/docker-push-repair.sh')
+                withCredentials([usernamePassword(credentialsId: REGISTRY_CRED, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {
+                    withEnv([
+                        "IMAGE_TAG=${imageTag}",
+                        "GIT_SHA=${sha7}",
+                        "REVISION=${fullSha}",
+                        "FORCE_BUILD_FLAG=${forceBuild ? 'true' : 'false'}",
+                    ]) {
+                        sh '''#!/bin/bash
+                            set -euo pipefail
+                            export DOCKER_CONFIG="$(mktemp -d)"
+                            trap 'docker logout moyoung-cn-guangzhou.cr.volces.com >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG" .docker-push-repair.sh' EXIT
+                            . ./.docker-push-repair.sh
+
+                            BUILDX_BIN=""
+                            for c in \
+                              /usr/local/lib/docker/cli-plugins/docker-buildx \
+                              /usr/libexec/docker/cli-plugins/docker-buildx \
+                              /home/jenkins/.docker/cli-plugins/docker-buildx \
+                              /home/hadoop/jenkins-agent/work/.ci-bin/docker-buildx \
+                              "$(command -v docker-buildx 2>/dev/null || true)"; do
+                              if [ -n "$c" ] && [ -x "$c" ]; then BUILDX_BIN="$c"; break; fi
+                            done
+                            if [ -z "$BUILDX_BIN" ]; then
+                              echo "ERROR: docker-buildx not found" >&2
+                              exit 1
+                            fi
+                            mkdir -p "$DOCKER_CONFIG/cli-plugins"
+                            ln -sfn "$BUILDX_BIN" "$DOCKER_CONFIG/cli-plugins/docker-buildx"
+
+                            printf '%s' "$REGISTRY_PASSWORD" | docker login moyoung-cn-guangzhou.cr.volces.com --username "$REGISTRY_USER" --password-stdin >/dev/null
+                            if [ "$FORCE_BUILD_FLAG" != "true" ] && docker manifest inspect "$IMAGE_TAG" >/dev/null 2>&1; then
+                              echo "镜像已存在，跳过构建：${IMAGE_TAG}（如需重打请勾 FORCE_BUILD）"
+                              exit 0
+                            fi
+
+                            NO_CACHE_ARG=""
+                            if [ "$FORCE_BUILD_FLAG" = "true" ]; then
+                              NO_CACHE_ARG="--no-cache"
+                            fi
+                            "$BUILDX_BIN" build --load --network=host --provenance=false --sbom=false $NO_CACHE_ARG \
+                              --build-arg "GIT_SHA=${GIT_SHA}" \
+                              --build-arg "REVISION=${REVISION}" \
+                              -t "$IMAGE_TAG" \
+                              -f Dockerfile .
+                            docker_push_with_blob_repair "$IMAGE_TAG"
+                        '''
+                    }
+                }
+                env.CD_VERIFY_OK = 'true'
+            }
+
+            if (envChoice == 'prod') {
+                stage('审批正式服') {
+                    def allowed = opsAction.prodApprovers()
+                    def approver = timeout(time: 8, unit: 'HOURS') {
+                        input message: "确认将 ${imageTag} 更新到 155 Jenkins（将自动备份后异步重启容器）？",
+                              ok: '发布正式服',
+                              submitter: allowed,
+                              submitterParameter: 'PROD_APPROVER'
+                    }
+                    env.CD_PROD_APPROVER = approver ?: ''
+                }
+
+                stage('更新 155 Jenkins') {
+                    withCredentials([
+                        sshUserPrivateKey(credentialsId: DEPLOY_CRED, keyFileVariable: 'SSH_KEY'),
+                        usernamePassword(credentialsId: REGISTRY_CRED, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD'),
+                    ]) {
+                        withEnv(["DEPLOY_IMAGE=${imageTag}", "DEPLOY_SHA=${sha7}", "DEPLOY_TARGET=${TARGET_USER}@${TARGET_HOST}"]) {
+                            sh '''#!/bin/bash
+                                set -euo pipefail
+                                {
+                                  printf 'REG_U=%q\nREG_P=%q\nIMG=%q\nSHA=%q\n' "$REGISTRY_USER" "$REGISTRY_PASSWORD" "$DEPLOY_IMAGE" "$DEPLOY_SHA"
+                                  cat <<'EOF'
+set -euo pipefail
+export DOCKER_CONFIG="$(mktemp -d)"
+trap 'docker logout moyoung-cn-guangzhou.cr.volces.com >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+printf '%s' "$REG_P" | docker login moyoung-cn-guangzhou.cr.volces.com --username "$REG_U" --password-stdin >/dev/null
+docker pull "$IMG"
+set -- "$IMG" "$SHA"
+EOF
+                                  cat scripts/deploy-155.sh
+                                } | ssh -i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes \
+                                    "$DEPLOY_TARGET" 'bash -s'
+                            '''
+                        }
+                    }
+                }
+                cdNotify('prodDeployed', [credentialId: DINGTALK_CRED, project: PROJECT_NAME])
+            } else {
+                echo "测试环境已完成插件编译与镜像验证：${imageTag}（未配置独立测试服，不重启线上 155）"
+                def atWho = (env.GIT_AUTHOR && env.GIT_AUTHOR_IS_BOT != 'true') ? env.GIT_AUTHOR : env.STARTER
+                dingCard([
+                    credentialId: DINGTALK_CRED,
+                    project     : PROJECT_NAME,
+                    result      : 'success',
+                    envName     : "${reqBranch}→镜像验证",
+                    headline    : "【${reqBranch}】插件编译与镜像打包完成（未部署测试服）",
+                    whoLabel    : '写代码',
+                    who         : env.GIT_AUTHOR ?: env.STARTER,
+                    rows        : [['点构建', env.STARTER], ['版本', sha7], ['镜像', imageTag], ['说明', env.GIT_SUBJECT]],
+                    tip         : '如需在独立测试服预览界面，可另配测试 Jenkins 实例；确认无误后选正式服（main）发布到 155。',
+                    atKeys      : atWho ? [atWho] : [],
+                ])
+            }
+        } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+            try { cdNotify('aborted', [credentialId: DINGTALK_CRED, project: PROJECT_NAME]) } catch (Throwable ignored) {}
+            throw e
+        } catch (Throwable t) {
+            try { cdNotify('failure', [credentialId: DINGTALK_CRED, project: PROJECT_NAME]) } catch (Throwable ignored) {}
+            throw t
+        }
+    }
+}

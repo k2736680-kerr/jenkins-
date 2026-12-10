@@ -36,16 +36,35 @@ class ManageJenkinsTranslation extends LocalizationContributor {
     @Override
     URL getResource(String path) {
         def files = [
-            'hudson/model/ManageJenkinsAction/index_zh_CN.properties'                 : 'manage-jenkins_zh_CN.properties',
-            'hudson/model/Messages_zh_CN.properties'                                  : 'hudson-messages_zh_CN.properties',
-            'jenkins/model/Messages_zh_CN.properties'                                 : 'jenkins-messages_zh_CN.properties',
-            'jenkins/model/Jenkins/login_zh_CN.properties'                            : 'jenkins-login_zh_CN.properties',
-            'hudson/security/Messages_zh_CN.properties'                               : 'hudson-security_zh_CN.properties',
-            'jenkins/appearance/Messages_zh_CN.properties'                            : 'jenkins-appearance_zh_CN.properties',
-            'jenkins/agents/Messages_zh_CN.properties'                                : 'jenkins-agents_zh_CN.properties',
-            'com/cloudbees/plugins/credentials/Messages_zh_CN.properties'             : 'credentials_zh_CN.properties',
-            'com/michelin/cio/hudson/plugins/rolestrategy/Messages_zh_CN.properties'  : 'role-strategy_zh_CN.properties',
-            'org/jenkinsci/plugins/scriptsecurity/scripts/Messages_zh_CN.properties'  : 'script-security_zh_CN.properties',
+            'hudson/Messages_zh_CN.properties'                                                            : 'hudson-root-messages_zh_CN.properties',
+            'hudson/model/ManageJenkinsAction/index_zh_CN.properties'                                     : 'manage-jenkins_zh_CN.properties',
+            'hudson/model/Messages_zh_CN.properties'                                                      : 'hudson-messages_zh_CN.properties',
+            'hudson/model/User/sidepanel_zh_CN.properties'                                                : 'user-sidepanel_zh_CN.properties',
+            'hudson/model/User/index_zh_CN.properties'                                                    : 'user-index_zh_CN.properties',
+            'hudson/model/User/builds_zh_CN.properties'                                                   : 'user-builds_zh_CN.properties',
+            'hudson/model/User/configure_zh_CN.properties'                                                : 'user-configure_zh_CN.properties',
+            'hudson/model/userproperty/Messages_zh_CN.properties'                                         : 'userproperty-messages_zh_CN.properties',
+            'hudson/model/userproperty/UserPropertyCategoryAccountAction/index_zh_CN.properties'          : 'userproperty-account_zh_CN.properties',
+            'hudson/model/userproperty/UserPropertyCategoryAppearanceAction/index_zh_CN.properties'       : 'userproperty-appearance_zh_CN.properties',
+            'hudson/model/userproperty/UserPropertyCategoryPreferencesAction/index_zh_CN.properties'      : 'userproperty-preferences_zh_CN.properties',
+            'hudson/model/userproperty/UserPropertyCategorySecurityAction/index_zh_CN.properties'         : 'userproperty-security_zh_CN.properties',
+            'hudson/model/userproperty/UserPropertyCategoryExperimentalAction/index_zh_CN.properties'     : 'userproperty-experimental_zh_CN.properties',
+            'jenkins/model/navigation/UserAction/jumplist_zh_CN.properties'                               : 'useraction-jumplist_zh_CN.properties',
+            'lib/hudson/editDescriptionButton_zh_CN.properties'                                           : 'edit-description_zh_CN.properties',
+            'lib/form/submit_zh_CN.properties'                                                            : 'form-submit_zh_CN.properties',
+            'lib/form/apply_zh_CN.properties'                                                             : 'form-apply_zh_CN.properties',
+            'lib/layout/layout_zh_CN.properties'                                                          : 'layout-common_zh_CN.properties',
+            'jenkins/model/Messages_zh_CN.properties'                                                     : 'jenkins-messages_zh_CN.properties',
+            'jenkins/model/Jenkins/login_zh_CN.properties'                                                : 'jenkins-login_zh_CN.properties',
+            'hudson/security/Messages_zh_CN.properties'                                                   : 'hudson-security_zh_CN.properties',
+            'jenkins/appearance/Messages_zh_CN.properties'                                                : 'jenkins-appearance_zh_CN.properties',
+            'jenkins/agents/Messages_zh_CN.properties'                                                    : 'jenkins-agents_zh_CN.properties',
+            'com/cloudbees/plugins/credentials/Messages_zh_CN.properties'                                 : 'credentials_zh_CN.properties',
+            'com/michelin/cio/hudson/plugins/rolestrategy/Messages_zh_CN.properties'                      : 'role-strategy_zh_CN.properties',
+            'com/michelin/cio/hudson/plugins/rolestrategy/RoleStrategyConfig/index_zh_CN.properties'      : 'role-strategy-assign_zh_CN.properties',
+            'com/michelin/cio/hudson/plugins/rolestrategy/RoleStrategyConfig/manage-roles_zh_CN.properties'         : 'role-strategy-manage_zh_CN.properties',
+            'com/michelin/cio/hudson/plugins/rolestrategy/RoleStrategyConfig/permission-templates_zh_CN.properties' : 'role-strategy-templates_zh_CN.properties',
+            'org/jenkinsci/plugins/scriptsecurity/scripts/Messages_zh_CN.properties'                      : 'script-security_zh_CN.properties',
         ]
         def file = files[path]
         return file != null ? fileUrl(file) : null
@@ -69,8 +88,10 @@ class ManageZhInjectFilter implements Filter {
 
     private static final LinkedHashMap REPLACEMENTS = new LinkedHashMap()
     static {
+        REPLACEMENTS.put('Manage Jenkins', '管理 Jenkins')
         REPLACEMENTS.put('In-process Script Approval', '进程内脚本审批')
         REPLACEMENTS.put('About Jenkins', '关于 Jenkins')
+        REPLACEMENTS.put('See the version and license information.', '查看版本与许可信息。')
         REPLACEMENTS.put('Manage Old Data', '管理旧数据')
         REPLACEMENTS.put('System Configuration', '系统配置')
         REPLACEMENTS.put('Status Information', '状态信息')
@@ -102,31 +123,13 @@ class ManageZhInjectFilter implements Filter {
         REPLACEMENTS.put('Security', '安全')
         REPLACEMENTS.put('Plugins', '插件')
         REPLACEMENTS.put('Other', '其他')
+        REPLACEMENTS.put('Reload Configuration from Disk', '从磁盘重新加载配置')
+        REPLACEMENTS.put('System Information', '系统信息')
+        REPLACEMENTS.put('System Log', '系统日志')
+        REPLACEMENTS.put('Load Statistics', '负载统计')
+        REPLACEMENTS.put('Script Console', '脚本命令行')
+        REPLACEMENTS.put('Prepare for Shutdown', '准备关机')
     }
-
-    private static final String STYLE_AND_SCRIPT = '''
-<style id="martech-manage-zh-inline-css">
-a[href*="scriptApproval"],
-a[href*="scriptApproval"] .jenkins-management-apps__title,
-a[href*="scriptApproval"] dt,
-a[href*="scriptApproval"] h3 {
-  color: #d32f2f !important;
-  font-weight: 700 !important;
-}
-a[href*="scriptApproval"] {
-  outline: 2px solid #d32f2f !important;
-  outline-offset: 4px !important;
-  background: rgba(211,47,47,0.10) !important;
-  border-radius: 8px !important;
-}
-a[href*="scriptApproval"] .jenkins-management-apps__description,
-a[href*="scriptApproval"] dd,
-a[href*="scriptApproval"] p,
-a[href*="scriptApproval"] font[color="red"] {
-  color: #b71c1c !important;
-}
-</style>
-'''
 
     @Override void init(FilterConfig filterConfig) {}
     @Override void destroy() {}
@@ -176,7 +179,7 @@ a[href*="scriptApproval"] font[color="red"] {
                 html = html.replace(from as String, to as String)
             }
             if (html.contains('</head>')) {
-                html = html.replace('</head>', STYLE_AND_SCRIPT + '<!--' + MARKER + '--></head>')
+                html = html.replace('</head>', '<!--' + MARKER + '--></head>')
             } else {
                 html = html + '<!--' + MARKER + '-->'
             }

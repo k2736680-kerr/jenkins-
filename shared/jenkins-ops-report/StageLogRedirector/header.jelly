@@ -1,5 +1,6 @@
 <?jelly escape-by-default='false'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler">
+  <script src="${rootURL}/userContent/martech-zh-global.js?v=3" type="text/javascript"></script>
   <script src="${rootURL}/userContent/martech-stage-align.js?v=7" type="text/javascript"></script>
   <script type="text/javascript">window.__martechOpsLogRedirectPending=1;</script>
   <script src="${rootURL}/martech-ops/script" type="text/javascript"></script>
