@@ -32,7 +32,7 @@ import org.jenkinsci.plugins.plaincredentials.StringCredentials
 
 class MartechGithubHookFilter implements Filter {
     private static final String REPO = 'Ad-Quanta/martechmng-be'
-    private static final String JOB = 'ad-products/martechmng-be-ci'
+    private static final String JOB = 'ad-products/martechmng-be'
     private static final String LOG = '/var/jenkins_home/martech-github-hook.log'
     private static final String AI_BOT = 'adquanta-auto-ci[bot]'
     private static final String STATUS_CONTEXT = 'jenkins/test-gate'
