@@ -53,6 +53,7 @@ jenkins-/
 | sirius-grpc | `biz-products/sirius/sirius-grpc` | PHP（Hyperf） |
 | alphecca-grpc | `biz-products/alphecca-grpc` | PHP（Hyperf） |
 | spica | `biz-products/spica/spica`、`spica-go` | PHP + Go |
+| crp-server | `biz-products/crp-server` | PHP（仅测试服） |
 | python-insight | `ai-products/python-insight` | Python |
 | jenkins-platform | `jenkins-platform/jenkins-platform` | Jenkins 插件 + Groovy + Docker |
 
