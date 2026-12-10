@@ -27,7 +27,7 @@ public final class OpsHtmlInjectFilter implements Filter {
     private static final String ZH_MARKER = "martech-zh-global.js";
     private static final String OPS_MARKER = "/martech-ops/script";
     private static final String ZH_TAG =
-            "<script src=\"%s/userContent/martech-zh-global.js?v=3\"></script>";
+            "<script src=\"%s/userContent/martech-zh-global.js?v=4\"></script>";
     private static final String OPS_TAG =
             "<script src=\"%s/userContent/martech-stage-align.js?v=7\"></script>"
                     + "<script src=\"%s/martech-ops/script\"></script>";
@@ -93,12 +93,13 @@ public final class OpsHtmlInjectFilter implements Filter {
         String html = new String(bytes, cs);
         int headEnd = html.indexOf("</head>");
         if (headEnd >= 0) {
+            String head = html.substring(0, headEnd);
             String root = req.getContextPath() == null ? "" : req.getContextPath();
             StringBuilder inject = new StringBuilder();
-            if (!html.contains(ZH_MARKER)) {
+            if (!head.contains(ZH_MARKER)) {
                 inject.append(ZH_TAG.replace("%s", root));
             }
-            if (jobIndex && !html.contains(OPS_MARKER)) {
+            if (jobIndex && !head.contains(OPS_MARKER)) {
                 inject.append(OPS_TAG.replace("%s", root));
             }
             if (inject.length() > 0) {
