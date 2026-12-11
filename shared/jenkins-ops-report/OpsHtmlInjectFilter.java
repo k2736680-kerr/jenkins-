@@ -27,7 +27,7 @@ public final class OpsHtmlInjectFilter implements Filter {
     private static final String ZH_MARKER = "martech-zh-global.js";
     private static final String OPS_MARKER = "/martech-ops/script";
     private static final String ZH_TAG =
-            "<script src=\"%s/userContent/martech-zh-global.js?v=4\"></script>";
+            "<script src=\"%s/userContent/martech-zh-global.js?v=5\"></script>";
     private static final String OPS_TAG =
             "<script src=\"%s/userContent/martech-stage-align.js?v=7\"></script>"
                     + "<script src=\"%s/martech-ops/script\"></script>";
