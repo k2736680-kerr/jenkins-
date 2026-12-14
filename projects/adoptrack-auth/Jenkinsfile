@@ -1,0 +1,74 @@
+@Library('jenkins-library@master') _
+
+properties([parameters(goParams(testBranch: 'test', prodBranch: 'master'))])
+
+goCdPipeline(
+    projectName       : 'adoptrack-auth',
+    repo              : 'https://github.com/Ad-Quanta/adoptrack-auth.git',
+    credentialsId     : 'github-token',
+    testBranch        : 'test',
+    prodBranch        : 'master',
+    enableProd        : false,
+    requireAiReview   : false,
+
+    image             : 'golang:1.25.1-alpine',
+    testCmd           : 'go test -count=1 ./...',
+    env               : [GOPROXY: 'https://goproxy.cn,direct'],
+
+    registryCredential: 'volcengine-registry',
+    dingtalkCredential: 'dingtalk-webhook',
+    imageRepo         : 'moyoung-cn-guangzhou.cr.volces.com/ad_products/adoptrack-auth-admin',
+
+    build             : [
+        dockerfile           : 'Dockerfile.admin',
+        goImageFromDockerfile: true,
+        entry                : 'auth-admin-api',
+        runtimeImage         : 'moyoung-cn-guangzhou.cr.volces.com/service/go-runtime:alpine3.20-r4-{arch}',
+        extraImages          : [
+            [
+                placeholder: '__IMAGE_PROVISIONER__',
+                dockerfile : 'Dockerfile.provisioner',
+                imageRepo  : 'moyoung-cn-guangzhou.cr.volces.com/ad_products/adoptrack-auth-provisioner',
+            ],
+            [
+                placeholder: '__IMAGE_OIDC__',
+                dockerfile : 'Dockerfile.dingtalk-oidc',
+                imageRepo  : 'moyoung-cn-guangzhou.cr.volces.com/ad_products/adoptrack-auth-dingtalk-oidc',
+            ],
+        ],
+    ],
+    test              : [
+        target       : 'test-214',
+        host         : '10.0.80.214',
+        sshUser      : 'deploy',
+        sshCredential: 'vega-test-ssh',
+        platform     : 'linux/amd64',
+        publishPort  : '9999',
+    ],
+    deploy            : [
+        containerPort: '8080',
+        composeFile  : 'docker/docker-compose.yaml',
+        healthWaitSec: 120,
+        services     : [
+            [
+                name     : 'auth-admin-api',
+                container: 'adoptrack-auth-admin-api',
+                health   : [type: 'http', path: '/admin/api/health', ok: [200]],
+            ],
+            [
+                name     : 'tenant-provisioner',
+                container: 'adoptrack-tenant-provisioner',
+                health   : [type: 'running'],
+            ],
+            [
+                name     : 'dingtalk-oidc',
+                container: 'adoptrack-dingtalk-oidc',
+                health   : [type: 'running'],
+            ],
+        ],
+    ],
+    ops               : [
+        configFile : '.env',
+        configPaths: [test: '/data/stacks/adoptrack-auth/.env'],
+    ],
+)

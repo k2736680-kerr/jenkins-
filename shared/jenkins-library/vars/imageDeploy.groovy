@@ -136,6 +136,7 @@ def call(Map img, String envName) {
             writeFile file: "${work}/files.txt", text: filesTxt
             writeFile file: "${work}/deploy.sh", text: libraryResource('deploy.sh')
 
+            def extraImages = (envName == 'test' ? env.CD_TEST_EXTRA_IMAGES : env.CD_PROD_EXTRA_IMAGES) ?: ''
             writeFile file: "${work}/deploy.env", text: envText([
                 IMAGE: image, PROJECT: img.project, STACK_DIR: e.stackDir,
                 REQUIRE_FILES: d.requireFiles.join(' '),
@@ -145,6 +146,7 @@ def call(Map img, String envName) {
                 VOLUME_ROOT: e.volumeRoot, HOST_GATEWAY: e.hostGateway,
                 REGISTRY_HOST: e.registryHost,
                 OPTIONAL_MISSING: env.CD_OPTIONAL_MISSING ?: '',
+                EXTRA_IMAGES: extraImages,
             ])
             // 3) 上传并执行。仓库账号密码单独放文件（不进 deploy.env），目标机上用完即删
             sh '''

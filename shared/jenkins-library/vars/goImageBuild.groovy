@@ -76,6 +76,57 @@ def call(Map img) {
     env.CD_TEST_IMAGE = testImage
     env.CD_IMAGE = testImage
     env.CD_PROD_IMAGE = prodImage
+
+    def testExtraLines = []
+    def prodExtraLines = []
+    (test?.build?.extraImages ?: []).each { ex ->
+        if (!ex?.placeholder || !ex?.dockerfile || !ex?.imageRepo) {
+            error("build.extraImages 缺少 placeholder / dockerfile / imageRepo")
+        }
+        def exTestImg = "${ex.imageRepo}:${shortSha}-${test.arch}".toString()
+        def exProdRepo = ex.prodImageRepo ?: ex.imageRepo
+        def exProdImg = "${exProdRepo}:${shortSha}-${prod.arch}".toString()
+
+        def exTestEnv = new LinkedHashMap(test)
+        exTestEnv.imageRepo = ex.imageRepo
+        exTestEnv.registryHost = ex.imageRepo.split('/')[0]
+        exTestEnv.build = test.build + [dockerfile: ex.dockerfile, binaries: [], goImageFromDockerfile: true, context: ex.context ?: test.build.context]
+
+        def exProdEnv = new LinkedHashMap(prod)
+        exProdEnv.imageRepo = exProdRepo
+        exProdEnv.registryHost = exProdRepo.split('/')[0]
+        exProdEnv.build = prod.build + [dockerfile: ex.dockerfile, binaries: [], goImageFromDockerfile: true, context: ex.context ?: prod.build.context]
+
+        def exSameRepo = ex.imageRepo == exProdRepo
+        def exTestExists = imageExists(exTestEnv, exTestImg)
+        def exProdExists = (exSameRepo && test.arch == prod.arch) ? exTestExists : imageExists(exProdEnv, exProdImg)
+
+        if (exTestExists) {
+            echo "skip build（已存在）: ${exTestImg}"
+        } else {
+            buildOne(exTestEnv, exTestImg, revision)
+        }
+        if (test.arch != prod.arch) {
+            if (exProdExists) {
+                echo "skip build（已存在）: ${exProdImg}"
+            } else {
+                buildOne(exProdEnv, exProdImg, revision)
+            }
+        } else if (!exSameRepo) {
+            if (exProdExists) {
+                echo "skip retag（已存在）: ${exProdImg}"
+            } else {
+                retagPush(exProdEnv, exTestImg, exProdImg)
+            }
+        } else {
+            exProdImg = exTestImg
+        }
+        testExtraLines << "${ex.placeholder}|${exTestImg}"
+        prodExtraLines << "${ex.placeholder}|${exProdImg}"
+    }
+    env.CD_TEST_EXTRA_IMAGES = testExtraLines.join('\n')
+    env.CD_PROD_EXTRA_IMAGES = prodExtraLines.join('\n')
+
     if (img.envs.backup) {
         if (img.envs.backup.arch != prod.arch) {
             error("备用环境架构 " + img.envs.backup.arch + " 与正式 " + prod.arch + " 不一致，暂不支持自动构建")

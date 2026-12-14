@@ -171,6 +171,35 @@ else
   trap - EXIT
 fi
 
+# --- 3.1) 额外业务镜像（多服务仓） ---
+if [ -n "${EXTRA_IMAGES:-}" ]; then
+  while IFS='|' read -r _ph _ex_img; do
+    [ -n "${_ex_img}" ] || continue
+    if docker image inspect "${_ex_img}" >/dev/null 2>&1; then
+      log "extra image already local, reuse: ${_ex_img}"
+    else
+      _ex_host="${_ex_img%%/*}"
+      if [ -z "${REGISTRY_PASSWORD:-}" ] && [ -s "${HERE}/registry.pass" ]; then
+        REGISTRY_USER="$(cat "${HERE}/registry.user")"
+        REGISTRY_PASSWORD="$(cat "${HERE}/registry.pass")"
+      fi
+      DOCKER_CONFIG="$(mktemp -d)"
+      export DOCKER_CONFIG
+      if [ -n "${REGISTRY_PASSWORD:-}" ]; then
+        printf '%s' "${REGISTRY_PASSWORD}" | docker login "${_ex_host}" \
+          --username "${REGISTRY_USER:?REGISTRY_USER required}" --password-stdin >/dev/null || die "docker login ${_ex_host} 失败"
+      fi
+      log "docker pull ${_ex_img}"
+      docker pull "${_ex_img}" || die "拉取镜像 ${_ex_img} 失败"
+      docker logout "${_ex_host}" >/dev/null 2>&1 || true
+      rm -rf "${DOCKER_CONFIG}"
+      unset DOCKER_CONFIG || true
+    fi
+  done <<EOF
+${EXTRA_IMAGES}
+EOF
+fi
+
 PREV=""
 [ -f "${STATE}" ] && PREV="$(tr -d '[:space:]' < "${STATE}" || true)"
 log "previous=${PREV:-none}"
@@ -226,7 +255,21 @@ render() {
       -e "s#(^|[[:space:]\"'=])${repo_re}:latest([\"'[:space:]]|\$)#\\1${image}\\2#g" \
       -e "s#\\$\\{STACK_DIR(:-[^}]*)?\\}#${STACK_DIR}#g" \
       -e "s#\\$\\{HOST_PORT(:-[^}]*)?\\}#${PUBLISH_PORT}#g" \
-      -e "s#^([[:space:]]*SERVICE_VERSION:[[:space:]]*)\"[^\"]*\"#\\1\"${sha7}\"#"
+      -e "s#^([[:space:]]*SERVICE_VERSION:[[:space:]]*)\"[^\"]*\"#\\1\"${sha7}\"#" \
+  | {
+    if [ -n "${EXTRA_IMAGES:-}" ]; then
+      _buf="$(cat)"
+      while IFS='|' read -r _ph _ex_img; do
+        [ -n "${_ph}" ] || continue
+        _buf="$(printf '%s\n' "${_buf}" | sed -e "s#${_ph}#${_ex_img}#g")"
+      done <<EOF
+${EXTRA_IMAGES}
+EOF
+      printf '%s\n' "${_buf}"
+    else
+      cat
+    fi
+  }
 }
 
 # 回滚时用上一版镜像名再渲染一次。compose 与 health.txt 共用 render。

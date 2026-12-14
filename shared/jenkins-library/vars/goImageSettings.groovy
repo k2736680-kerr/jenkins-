@@ -149,6 +149,16 @@ def normalize(Map cfg, String baseJson) {
                 loop      : (b.loop == true || b.loop?.toString() == 'true'),
                 goImageFromDockerfile: (b.goImageFromDockerfile == true || b.goImageFromDockerfile?.toString() == 'true'),
                 revisionShort: (b.revisionShort == true || b.revisionShort?.toString() == 'true'),
+                extraImages: (b.extraImages instanceof List) ? b.extraImages.collect { ex ->
+                    def m = asMap(ex)
+                    [
+                        placeholder  : txt(m.placeholder),
+                        dockerfile   : txt(m.dockerfile),
+                        imageRepo    : txt(m.imageRepo),
+                        prodImageRepo: txt(m.prodImageRepo, m.imageRepo),
+                        context      : txt(m.context, b.context, '.'),
+                    ]
+                } : [],
             ],
             deploy       : [
                 containerPort: containerPort,
