@@ -111,8 +111,8 @@ goCdPipeline(
         imageRepo: 'moyoung-ap-southeast-1.cr.volces.com/ad_products/martechmng-be',
         envFile: '/data/stacks/martechmng-be/otel.env',
         mounts: [
-            [src: '/data/stacks/martechmng-be/config.yaml', dst: '/app/config.yaml',       mode: 'ro'],
-            [src: '/data/stacks/martechmng-be/admob',       dst: '/app/pkg/storage/admob', mode: 'rw'],
+            [src: '/data/stacks/martechmng-be/config.yaml',   dst: '/app/config.yaml',           mode: 'ro'],
+            [src: '/data/volumes/martechmng-be/admob',       dst: '/app/pkg/storage/admob',     mode: 'rw'],
         ],
         deploy: [
             services: [[
