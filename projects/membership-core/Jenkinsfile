@@ -40,7 +40,7 @@ goCdPipeline(
         sshUser      : 'deploy',
         sshCredential: 'prod-deploy-ssh',
         platform     : 'linux/amd64',
-        publishPort  : '18091',
+        publishPort  : '8083',
     ],
     deploy            : [
         containerPort: '18091',
