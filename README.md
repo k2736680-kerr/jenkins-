@@ -14,6 +14,7 @@
 | `shared/docs/代码仓库清单.md` | 各项目仓库、端口、服务器 |
 | `shared/docs/PHP项目接入指南.md` | 给外部同事：PHP 项目接入 Jenkins 的完整说明 |
 | `shared/docs/新项目接入提示词模板.md` | AI 出接入提示词：先核对什么、填空表、完整模板 |
+| `shared/docs/方案-Next基础镜像.md` | Next 的 node-build / node-runtime（还没推进仓） |
 
 ## 目录
 
@@ -29,6 +30,7 @@ jenkins-/
 │   ├── docs/                   通用文档
 │   ├── jenkins-library/        共享库快照（见 _SNAPSHOT.txt）
 │   ├── jenkins-init/           155 启动脚本副本、worker 基线检查
+│   ├── node-base/              Next 基础镜像 Dockerfile 和构建脚本（未推仓）
 │   ├── jenkins-ops-report/     插件源码
 │   └── jenkins-dingtalk-oidc/  钉钉登录服务源码副本
 └── secrets/                    账号密码（git 忽略）

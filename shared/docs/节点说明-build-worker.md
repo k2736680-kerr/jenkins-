@@ -14,7 +14,7 @@
 | buildx | 系统级插件（`/usr/libexec/docker/cli-plugins` 或 `/usr/local/lib/docker/cli-plugins`） |
 | arm64 模拟 | 系统包 `qemu-user-static` + `binfmt-support`，重启不丢 |
 | 编译镜像 | 各业务 Dockerfile 里的 `ARG GO_IMAGE`：现为 `golang:1.26.1`（spica-go）、`golang:1.27.4`（vega-api） |
-| 运行 / 基础镜像 | `go-runtime:alpine3.20-r4-amd64` / `-arm64`；`php-ci:composer2-r1-amd64`；`php-runtime:8.5-fpm-nginx-amd64` / `-arm64` / `-jre17-amd64`；`php-runtime:8.5-hyperf-amd64` / `-arm64` |
+| 运行 / 基础镜像 | `go-runtime:alpine3.20-r4-amd64` / `-arm64`；`php-ci:composer2-r1-amd64`；`php-runtime:8.5-fpm-nginx-amd64` / `-arm64` / `-jre17-amd64`；`php-runtime:8.5-hyperf-amd64` / `-arm64`；`node-build:26-bookworm-r1-amd64` / `-arm64`；`node-runtime:26-bookworm-slim-r1-amd64` / `-arm64`（Next，见下。deps 镜像不进基线） |
 | 工具 | `curl` `git` `sha256sum` `gzip` `tar`（没有 python3，脚本用 sh / sed / grep） |
 | 安装方式 | 一律系统级、持久，不用临时容器 |
 
@@ -24,7 +24,7 @@
 
 什么时候跑：
 - 新加 worker；
-- 项目换 Go 版本（改了 `ARG GO_IMAGE`）或换基础镜像；
+- 项目换 Go 版本（改了 `ARG GO_IMAGE`）或换基础镜像（含 node-build / node-runtime 烤好或升 `r2`）；
 - 构建报「拉不到镜像」「exec format error」。
 
 ## 3. 2026-12-03 实查（当时 02～05）
@@ -53,6 +53,7 @@ https://docker.1panel.live
 https://docker.1ms.run
 ```
 
+<<<<<<< HEAD
 ## 4. 2026-12-09：worker-01 重新入池 / 下线节点 155
 
 | 项 | 结果 |
@@ -69,3 +70,9 @@ https://docker.1ms.run
   1. 155 共享库 `vars/dockerTest.groovy`（提交 `2881103`，回退标签 `pre-dockertest-config-20261210`）改为使用独立临时目录 `DOCKER_CONFIG="$(mktemp -d)"` 登录与拉取私有镜像，用完即删；同步回本仓快照。
   2. 补齐 `worker-01`～`05` 本地全部 10 个基础/CI 镜像（含 `golang:1.26.1`、`1.27.4`、`go-runtime:alpine3.20-r4-{amd64,arm64}`、`php-ci:composer2-r1-amd64`、`php-runtime:8.5-fpm-nginx-{amd64,arm64,jre17-amd64}`、`php-runtime:8.5-hyperf-{amd64,arm64}`），并验证 5 台的 `--platform linux/arm64` 仿真均返回 `aarch64`。
   3. 同步更新 [`shared/jenkins-init/worker-baseline-check.sh`](../jenkins-init/worker-baseline-check.sh)，将 `php-ci`、`jre17`、`hyperf` 纳入检查项；5 台 worker 执行均全部 `OK`。
+
+## 4. Node 基础镜像（2026-12-07）
+
+Next 对照 Go/PHP：`node-build`（编译器）+ `node-runtime`（slim）。做法、标签、什么时候重烤、业务 Dockerfile 样板在 `方案-Next基础镜像.md`。
+
+检查脚本里这 4 条在 **r1 推进火山仓之前是 MISS，预期如此**，不要当成 worker 缺包。`<项目>-deps` 跟着 lockfile 走，不进这张表。
