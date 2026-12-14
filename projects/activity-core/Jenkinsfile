@@ -8,7 +8,7 @@ goCdPipeline(
     credentialsId     : 'github-token',
     testBranch        : 'test',
     prodBranch        : 'master',
-    enableProd        : false,
+    enableProd        : true,
     requireAiReview   : false,
 
     image             : 'golang:1.26.10-alpine',
@@ -33,6 +33,16 @@ goCdPipeline(
         platform     : 'linux/amd64',
         publishPort  : '18090',
     ],
+    prod              : [
+        target       : 'prod-tencent',
+        host         : '100.105.26.78',
+        sshPort      : '8722',
+        sshUser      : 'deploy',
+        sshCredential: 'prod-ssh',
+        platform     : 'linux/amd64',
+        publishPort  : '18090',
+        imageRepo    : 'moyoung-ap-southeast-1.cr.volces.com/ad_products/activity-core',
+    ],
     deploy            : [
         containerPort: '18090',
         composeFile  : 'docker/docker-compose.yaml',
@@ -45,6 +55,9 @@ goCdPipeline(
     ],
     ops               : [
         configFile : 'config.yaml',
-        configPaths: [test: '/data/stacks/activity-core/config.yaml'],
+        configPaths: [
+            test: '/data/stacks/activity-core/config.yaml',
+            prod: '/data/stacks/activity-core/config.yaml',
+        ],
     ],
 )
