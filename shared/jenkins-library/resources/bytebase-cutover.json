@@ -660,9 +660,10 @@
         "2026_09_18_000001_add_email_to_watch_face_feedbacks",
         "2026_09_18_000002_change_tpl_id_to_string_on_watch_face_feedbacks",
         "2026_11_17_000001_add_face_skip_counts_to_download_report_sync_runs",
-        "2026_11_30_000001_add_jl707dgm_auto_face_admin_menu"
+        "2026_11_30_000001_add_jl707dgm_auto_face_admin_menu",
+        "2026_12_11_000001_add_face_status_board_admin_menu"
       ],
-      "floor": 20261130000001
+      "floor": 20261211000001
     },
     "prod": {
       "applied": [
@@ -736,9 +737,10 @@
         "2026_09_18_000001_add_email_to_watch_face_feedbacks",
         "2026_09_18_000002_change_tpl_id_to_string_on_watch_face_feedbacks",
         "2026_11_17_000001_add_face_skip_counts_to_download_report_sync_runs",
-        "2026_11_30_000001_add_jl707dgm_auto_face_admin_menu"
+        "2026_11_30_000001_add_jl707dgm_auto_face_admin_menu",
+        "2026_12_11_000001_add_face_status_board_admin_menu"
       ],
-      "floor": 20261130000001
+      "floor": 20261211000001
     }
   },
   "martechmng-be": {
