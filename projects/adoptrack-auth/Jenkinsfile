@@ -8,7 +8,7 @@ goCdPipeline(
     credentialsId     : 'github-token',
     testBranch        : 'test',
     prodBranch        : 'master',
-    enableProd        : false,
+    enableProd        : true,
     requireAiReview   : false,
 
     image             : 'golang:1.25.1-alpine',
@@ -45,6 +45,15 @@ goCdPipeline(
         platform     : 'linux/amd64',
         publishPort  : '9999',
     ],
+    prod              : [
+        target       : 'prod-200',
+        host         : '10.0.10.200',
+        sshPort      : '22',
+        sshUser      : 'deploy',
+        sshCredential: 'prod-deploy-ssh',
+        platform     : 'linux/amd64',
+        publishPort  : '9999',
+    ],
     deploy            : [
         containerPort: '8080',
         composeFile  : 'docker/docker-compose.yaml',
@@ -69,6 +78,9 @@ goCdPipeline(
     ],
     ops               : [
         configFile : '.env',
-        configPaths: [test: '/data/stacks/adoptrack-auth/.env'],
+        configPaths: [
+            test: '/data/stacks/adoptrack-auth/.env',
+            prod: '/data/stacks/adoptrack-auth/.env',
+        ],
     ],
 )
