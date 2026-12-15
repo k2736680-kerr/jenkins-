@@ -15,7 +15,7 @@
 
 | 东西 | 位置 |
 |---|---|
-| Jenkins | [http://10.0.30.155:39322/](http://10.0.30.155:39322/)，文件夹 `ad-products`、`ai-products`、`biz-products`（下有子文件夹 `sirius`、`spica`、`vega`）、`jenkins-platform` |
+| Jenkins | [http://10.0.30.155:39322/](http://10.0.30.155:39322/)，文件夹 `ad-products`、`ai-products`、`app-products`、`biz-products`（下有子文件夹 `sirius`、`spica`、`vega`）、`jenkins-platform` |
 | 共享库 | 155 容器内 `/var/jenkins_home/jenkins-library-mirror`，分支 `master`；本仓 `shared/jenkins-library/` 是快照 |
 | 启动脚本 | 155 `/data/stacks/jenkins/deploy/init.groovy.d/`；本仓 `shared/jenkins-init/` 是副本（`security.groovy` 含密码，不进本仓） |
 | 插件 martech-ops-report | 源码维护在 `Ad-Quanta/jenkins-platform`（本仓 `shared/jenkins-ops-report/` 为快照），由 `jenkins-platform` 流水线编译并更新到 155 `plugins/martech-ops-report.jpi` |
