@@ -15,12 +15,12 @@
 
 | 东西 | 位置 |
 |---|---|
-| Jenkins | [http://10.0.30.155:39322/](http://10.0.30.155:39322/)，文件夹 `ad-products`、`ai-products`、`app-products`、`biz-products`（下有子文件夹 `sirius`、`spica`、`vega`）、`jenkins-platform` |
+| Jenkins | [http://10.0.30.155:39322/](http://10.0.30.155:39322/)，文件夹 `ad-products`、`ai-products`、`app-products`、`biz-products`（下有子文件夹 `sirius`、`spica`、`vega`）、`middleware` |
 | 共享库 | 155 容器内 `/var/jenkins_home/jenkins-library-mirror`，分支 `master`；本仓 `shared/jenkins-library/` 是快照 |
 | 启动脚本 | 155 `/data/stacks/jenkins/deploy/init.groovy.d/`；本仓 `shared/jenkins-init/` 是副本（`security.groovy` 含密码，不进本仓） |
 | 插件 martech-ops-report | 源码维护在 `Ad-Quanta/jenkins-platform`（本仓 `shared/jenkins-ops-report/` 为快照），由 `jenkins-platform` 流水线编译并更新到 155 `plugins/martech-ops-report.jpi` |
 
-任务共 19 个（2026-12-10 核对）：`ad-products/` 下 activity-core、alnair、martechmng-be；`ai-products/python-insight`；`biz-products/` 下 alphecca-grpc、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api；`biz-products/sirius/` 下 sirius-grpc、sirius-proxy；`biz-products/spica/` 下 spica、spica-go；`biz-products/vega/` 下 vega-api、vega-server；`jenkins-platform/jenkins-platform`。共享库除 vega-server（`@bytebase-v5`，Frank 维护）、weather-api（`@v6`）、martechmng-be（`@v7`）外都用 `@master`。
+任务共 19 个（2026-12-10 核对）：`ad-products/` 下 activity-core、alnair、martechmng-be；`ai-products/python-insight`；`biz-products/` 下 alphecca-grpc、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api；`biz-products/sirius/` 下 sirius-grpc、sirius-proxy；`biz-products/spica/` 下 spica、spica-go；`biz-products/vega/` 下 vega-api、vega-server；`middleware/jenkins-platform`。共享库除 vega-server（`@bytebase-v5`，Frank 维护）、weather-api（`@v6`）、martechmng-be（`@v7`）外都用 `@master`。
 
 **改文件夹名或移动任务后**，要同步：角色范围（Role Strategy）、`martech-github-hook.groovy` 里的任务路径、文档。
 
@@ -54,7 +54,7 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 ## AI 红线
 
 - **Git 署名**：代用户提交一律 `git -c user.name=kerr -c user.email=kerr@moyoung.com commit`。本仓已设仓库级署名；共享库 mirror 不设默认署名，每次写 `-c`。禁止 `kerr-ai`、`kiro`、`r18*`、`jenkins-*`、`ci`、`ops`、`go-image-*`、`root`、`*@local` 等，也不要加 `Co-authored-by: Cursor`。规则见通用规则「提交署名」。
-- **Jenkins 账号**：建任务、触发构建、调 API 一律用 kerr（`secrets/jenkins.env` 的 `JENKINS_USER` + `JENKINS_API_TOKEN`）。不用 admin，不新建用户。kerr 做不了的停下告诉用户。
+- **Jenkins 账号**：建任务、触发构建、调 API 默认用 kerr（`secrets/jenkins.env` 的 `JENKINS_USER` + `JENKINS_API_TOKEN`）；不新建用户。未经用户明确授权不用 admin，**经用户明确授权后可使用 admin**（未配置或未提供 admin 凭据时停下交由用户操作）。
 - 未经用户明确授权不推 `main`/`master`；**经用户明确授权合并后可普通合并并推送 `main`/`master`**。始终禁止强推，始终不代点「发布正式服」。
 - 改权限、新建任务、动线上方案前，先给清单并经用户同意，先备份。
 - 不在文档、提交、构建日志里写明文密码、token、webhook；凭据只写文件名。
