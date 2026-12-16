@@ -22,9 +22,30 @@ def call(Map img, String envName) {
         error("${envName} 环境缺少 host / sshCredential / publishPort")
     }
     def d = e.deploy
-    def migratedByBytebase = bytebaseMigration(img.project, envName)
+    def bbResult = bytebaseMigration(img.project, envName)
+    def migratedByBytebase = (bbResult == true)
+    def laravelMode = (bbResult == 'laravel')
     if (migratedByBytebase && d.preDeploy?.migration == true) {
         d = d + [preDeploy: [:]]
+    }
+    if (laravelMode && !d.preDeploy?.cmd) {
+        def laravelCmd = '''
+if [ ! -f artisan ]; then
+  echo "ERROR: artisan not found in $(pwd)"
+  exit 1
+fi
+echo "== Laravel migration pretend =="
+php artisan migrate --pretend --force
+echo "== Laravel migration execute =="
+php artisan migrate --force
+'''.trim()
+        d = d + [preDeploy: [
+            cmd           : laravelCmd,
+            migration     : true,
+            network       : d.preDeploy?.network ?: 'bridge',
+            mountEnvAsFile: true,
+            addHostGateway: true,
+        ]]
     }
     def work = ".image-deploy-${envName}"
     sh "rm -rf '${work}' && mkdir -p '${work}'"
@@ -91,8 +112,15 @@ def call(Map img, String envName) {
             if (preDeploy.cmd) {
                 writeFile file: "${work}/pre-deploy.sh", text: "set -e\n${preDeploy.cmd}\n"
                 def args = []
+                if (preDeploy.addHostGateway == true) {
+                    args << "--add-host=host.docker.internal:host-gateway"
+                }
                 if (e.envFile) {
-                    args << "--env-file ${e.envFile}"
+                    if (preDeploy.mountEnvAsFile == true) {
+                        args << "-v ${e.envFile}:/var/www/html/.env:ro"
+                    } else {
+                        args << "--env-file ${e.envFile}"
+                    }
                 }
                 d.mounts.each { m ->
                     if (m.optional != true || optional.contains(m.src)) {

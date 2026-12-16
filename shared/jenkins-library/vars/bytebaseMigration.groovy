@@ -56,6 +56,9 @@ def call(String app, String track) {
     if (status == 78) {
         return false
     }
+    if (status == 79) {
+        return 'laravel'
+    }
     if (status != 0) {
         error("Bytebase migration check failed for ${app}/${track} (exit ${status})")
     }
