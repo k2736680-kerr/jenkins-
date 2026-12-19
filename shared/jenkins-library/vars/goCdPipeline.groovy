@@ -188,12 +188,20 @@ def call(Map cfg = [:]) {
                         }
 
                         def needBuildOrDeploy = (env.SKIP_DEPLOY != 'true' || env.BUILD_ONLY == 'true') && !(prMode && env.CD_TRACK == 'prod')
-                        def imgPlan = needBuildOrDeploy ? cdImageCheck.plan(img) : null
+                        def imgPlan = null
+                        if (needBuildOrDeploy) {
+                            def src = cdSourceHash.compute(img)
+                            env.CD_SOURCE_HASH = src.hash
+                            def cache = cdImageCache.load()
+                            imgPlan = cdImageCheck.plan(img, [sourceHash: src.hash, cache: cache])
+                        }
 
                         if (imgPlan?.allExist) {
                             env.CD_IMAGE_REUSED = 'true'
-                            echo "[image-reuse] 本次轨道(${env.CD_TRACK})所需镜像已全部存在，跳过 CI 验证、构建与 swagger，直接同步配置并进入部署"
+                            def why = imgPlan.reuseBy == 'content-hash' ? "内容指纹 ${env.CD_SOURCE_HASH} → ${imgPlan.reusedShortSha}" : "本次轨道(${env.CD_TRACK})所需镜像已全部存在"
+                            echo "[image-reuse] ${why}，跳过 CI 验证、构建与 swagger，直接同步配置并进入部署"
                             cdImageCheck.applyEnv(img, imgPlan)
+                            cdImageCache.record(img, imgPlan)
                             stashComposeForDeploy(img)
                         } else {
                             goVerify(
@@ -210,6 +218,7 @@ def call(Map cfg = [:]) {
                             // PR 模式的正式分支：要等合并后复验，镜像在「合并并复验」阶段打。
                             if (needBuildOrDeploy) {
                                 goImageBuild(img, imgPlan)
+                                cdImageCache.record(img, imgPlan)
                                 if (env.SKIP_DEPLOY != 'true') {
                                     goApiDocs(cfg)
                                 }
@@ -747,11 +756,16 @@ def mergePrAndVerify(Map args) {
         if ((env.GIT_FULL ?: '') != env.CD_MERGE_SHA) {
             error("复验检出异常：期望 ${env.CD_MERGE_SHA}，实际 ${env.GIT_FULL}")
         }
-        def mergePlan = cdImageCheck.plan(args.img)
+        def src = cdSourceHash.compute(args.img)
+        env.CD_SOURCE_HASH = src.hash
+        def cache = cdImageCache.load()
+        def mergePlan = cdImageCheck.plan(args.img, [sourceHash: src.hash, cache: cache])
         if (mergePlan.allExist) {
             env.CD_IMAGE_REUSED = 'true'
-            echo "[image-reuse] 合并提交 ${env.GIT_SHA} 所需镜像已全部存在，跳过复验、构建与 swagger，直接同步配置并进入部署"
+            def why = mergePlan.reuseBy == 'content-hash' ? "内容指纹 ${env.CD_SOURCE_HASH} → ${mergePlan.reusedShortSha}" : "合并提交 ${env.GIT_SHA} 所需镜像已全部存在"
+            echo "[image-reuse] ${why}，跳过复验、构建与 swagger，直接同步配置并进入部署"
             cdImageCheck.applyEnv(args.img, mergePlan)
+            cdImageCache.record(args.img, mergePlan)
             currentBuild.description = "PR #${args.prNumber} 已合并 ${env.GIT_SHA}｜测发 ${displayOr(env.CD_TEST_APPROVER, '未知')}｜复用镜像"
         } else {
             if (args.doVerify != false) {
@@ -771,6 +785,7 @@ def mergePrAndVerify(Map args) {
             }
             // 镜像用合并后的这份代码打：验过的 = 部署的
             goImageBuild(args.img, mergePlan)
+            cdImageCache.record(args.img, mergePlan)
             if (args.cfg) {
                 goApiDocs(args.cfg)
             }

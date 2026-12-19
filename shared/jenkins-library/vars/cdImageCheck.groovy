@@ -1,4 +1,7 @@
-// 统一镜像存在性检查与复用计划（第一阶段：按轨道判断 + 严格区分 404 与登录/网络错误）。
+// 统一镜像存在性检查与复用计划。
+//
+// 第一阶段：按轨道判断 + 严格区分 404 与登录/网络错误。
+// 第二阶段：内容指纹（sourceHash）命中任务 image-cache.json 时，直接复用旧 <sha7>-<arch>（方式 A）。
 //
 // 规则：
 //   - FORCE_BUILD=true：当作不存在，强制跑 CI 并重新构建。
@@ -25,6 +28,10 @@ def plan(Map img, Map opts = [:]) {
     def track = (opts.track ?: env.CD_TRACK ?: '').toString().trim()
     def buildProdArch = (track == 'prod' || buildOnly || mode == 'both')
     def sameRepo = (test.imageRepo == prod.imageRepo)
+    def sourceHash = (opts.sourceHash ?: env.CD_SOURCE_HASH ?: '').toString().trim()
+    def cache = (opts.cache instanceof Map) ? opts.cache : [version: 1, entries: [:]]
+    def reuseBy = ''
+    def reusedShortSha = ''
 
     def testImage = "${test.imageRepo}:${shortSha}-${test.arch}".toString()
     def prodImage = (test.arch == prod.arch && sameRepo)
@@ -100,6 +107,83 @@ def plan(Map img, Map opts = [:]) {
         (!needOther || otherExists) &&
         extras.every { it.testExists && (!buildProdArch || it.prodExists) }
 
+    // 第二阶段：当前 sha 标签未齐，但内容指纹命中缓存 → 复用旧镜像 tag
+    if (!allExist && !forceBuild && sourceHash) {
+        def entry = null
+        if (cache.entries instanceof Map) {
+            entry = cache.entries[sourceHash]
+        }
+        if (entry instanceof Map && entry.images instanceof Map) {
+            def imgs = entry.images
+            def candTest = imgs["${test.imageRepo}|${test.arch}".toString()]
+            def candProd = (test.arch == prod.arch && sameRepo)
+                ? candTest
+                : imgs["${prod.imageRepo}|${prod.arch}".toString()]
+            def candOther = needOther ? imgs["${test.imageRepo}|${otherArch}".toString()] : null
+            def ok = candTest && exists(test, candTest.toString())
+            if (ok && buildProdArch && prodImage != testImage) {
+                ok = candProd && exists(prod, candProd.toString())
+            } else if (ok && test.arch == prod.arch && sameRepo) {
+                candProd = candTest
+            }
+            if (ok && needOther) {
+                ok = candOther && exists(test, candOther.toString())
+            }
+            def newExtras = []
+            if (ok) {
+                for (def item : extras) {
+                    def ex = item.spec
+                    def exTestEnv = new LinkedHashMap(test)
+                    exTestEnv.imageRepo = ex.imageRepo
+                    exTestEnv.registryHost = ex.imageRepo.split('/')[0]
+                    def exCandTest = imgs["${ex.imageRepo}|${test.arch}".toString()]
+                    def exProdRepo = ex.prodImageRepo ?: ex.imageRepo
+                    def exCandProd = (test.arch == prod.arch && (ex.imageRepo == exProdRepo))
+                        ? exCandTest
+                        : imgs["${exProdRepo}|${prod.arch}".toString()]
+                    if (!exCandTest || !exists(exTestEnv, exCandTest.toString())) {
+                        ok = false
+                        break
+                    }
+                    if (buildProdArch && exCandProd != exCandTest) {
+                        def exProdEnv = new LinkedHashMap(prod)
+                        exProdEnv.imageRepo = exProdRepo
+                        exProdEnv.registryHost = exProdRepo.split('/')[0]
+                        if (!exCandProd || !exists(exProdEnv, exCandProd.toString())) {
+                            ok = false
+                            break
+                        }
+                    } else {
+                        exCandProd = exCandTest
+                    }
+                    newExtras << (item + [
+                        testImage : exCandTest.toString(),
+                        prodImage : exCandProd.toString(),
+                        testExists: true,
+                        prodExists: true,
+                    ])
+                }
+            }
+            if (ok) {
+                testImage = candTest.toString()
+                prodImage = (candProd ?: candTest).toString()
+                if (needOther) {
+                    otherImage = candOther.toString()
+                    otherExists = true
+                }
+                testExists = true
+                prodExists = true
+                extras = newExtras ?: extras
+                allExist = true
+                reuseBy = 'content-hash'
+                reusedShortSha = (entry.shortSha ?: '').toString()
+                echo "[image-reuse] content-hash=${sourceHash} -> ${reusedShortSha ?: '?'} (skip CI/build, keep deploy assets from HEAD)"
+            } else {
+                echo "[image-cache] hash=${sourceHash} 有记录但镜像不齐/已删，回退正常构建"
+            }
+        }
+    }
+
     def summary = "track=${track ?: '?'} buildProdArch=${buildProdArch} test=${testImage}(${testExists ? 'exists' : 'miss'})"
     if (buildProdArch && prodImage != testImage) {
         summary += " prod=${prodImage}(${prodExists ? 'exists' : 'miss'})"
@@ -112,26 +196,35 @@ def plan(Map img, Map opts = [:]) {
     if (extras) {
         summary += " extras=${extras.collect { it.testImage + ':' + (it.testExists ? 'ok' : 'miss') + (buildProdArch && it.prodImage != it.testImage ? '/' + it.prodImage + ':' + (it.prodExists ? 'ok' : 'miss') : '') }.join(',')}"
     }
+    if (sourceHash) {
+        summary += " sourceHash=${sourceHash}"
+    }
+    if (reuseBy) {
+        summary += " reuseBy=${reuseBy}"
+    }
     echo "[image-check] ${summary} => allExist=${allExist}"
 
     return [
-        shortSha     : shortSha,
-        forceBuild   : forceBuild,
-        buildOnly    : buildOnly,
-        track        : track,
-        mode         : mode,
-        buildProdArch: buildProdArch,
-        sameRepo     : sameRepo,
-        testImage    : testImage,
-        prodImage    : prodImage,
-        testExists   : testExists,
-        prodExists   : prodExists,
-        needOther    : needOther,
-        otherArch    : otherArch,
-        otherImage   : otherImage,
-        otherExists  : otherExists,
-        extras       : extras,
-        allExist     : allExist,
+        shortSha      : shortSha,
+        forceBuild    : forceBuild,
+        buildOnly     : buildOnly,
+        track         : track,
+        mode          : mode,
+        buildProdArch : buildProdArch,
+        sameRepo      : sameRepo,
+        testImage     : testImage,
+        prodImage     : prodImage,
+        testExists    : testExists,
+        prodExists    : prodExists,
+        needOther     : needOther,
+        otherArch     : otherArch,
+        otherImage    : otherImage,
+        otherExists   : otherExists,
+        extras        : extras,
+        allExist      : allExist,
+        sourceHash    : sourceHash,
+        reuseBy       : reuseBy,
+        reusedShortSha: reusedShortSha,
     ]
 }
 

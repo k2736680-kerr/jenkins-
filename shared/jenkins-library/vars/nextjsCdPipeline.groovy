@@ -116,18 +116,27 @@ def call(Map cfg = [:]) {
                         }
 
                         def needBuildOrDeploy = (env.SKIP_DEPLOY != 'true' || env.BUILD_ONLY == 'true')
-                        def imgPlan = needBuildOrDeploy ? cdImageCheck.plan(img) : null
+                        def imgPlan = null
+                        if (needBuildOrDeploy) {
+                            def src = cdSourceHash.compute(img)
+                            env.CD_SOURCE_HASH = src.hash
+                            def cache = cdImageCache.load()
+                            imgPlan = cdImageCheck.plan(img, [sourceHash: src.hash, cache: cache])
+                        }
 
                         if (imgPlan?.allExist) {
                             env.CD_IMAGE_REUSED = 'true'
-                            echo "[image-reuse] 本次轨道(${env.CD_TRACK})所需镜像已全部存在，跳过 dockerTest 与镜像构建，直接同步配置并进入部署"
+                            def why = imgPlan.reuseBy == 'content-hash' ? "内容指纹 ${env.CD_SOURCE_HASH} → ${imgPlan.reusedShortSha}" : "本次轨道(${env.CD_TRACK})所需镜像已全部存在"
+                            echo "[image-reuse] ${why}，跳过 dockerTest 与镜像构建，直接同步配置并进入部署"
                             cdImageCheck.applyEnv(img, imgPlan)
+                            cdImageCache.record(img, imgPlan)
                         } else {
                             dockerTest(image: resolved.image, testCmd: resolved.testCmd, env: resolved.env,
                                        registryCredential: img.registryCredential)
 
                             if (needBuildOrDeploy) {
                                 nextjsImageBuild(img, imgPlan)
+                                cdImageCache.record(img, imgPlan)
                             }
                         }
                         if (env.SKIP_DEPLOY != 'true') {
