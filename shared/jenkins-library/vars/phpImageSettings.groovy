@@ -33,7 +33,7 @@ def normalize(Map cfg) {
     def containerPort = txt(d.containerPort, '80')
     // 缺省关闭。只有显式 true 才跑正式阶段；关掉时 prod 可以不写 host / publishPort / sshCredential。
     def enableProd = (cfg.enableProd == true || cfg.enableProd?.toString() == 'true')
-    def laravelProjects = ['vega-server', 'pollux', 'phact', 'deneb', 'fusionhub', 'proxima']
+    def laravelProjects = ['vega-server', 'pollux', 'phact', 'deneb', 'fusionhub', 'proxima', 'spica', 'crp-server']
     def migrationMode = txt(cfg.migrationMode, laravelProjects.contains(project) ? 'laravel' : 'bytebase').toLowerCase()
 
     def envs = [:]

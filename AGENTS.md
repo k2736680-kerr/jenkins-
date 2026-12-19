@@ -20,7 +20,7 @@
 | 启动脚本 | 155 `/data/stacks/jenkins/deploy/init.groovy.d/`；本仓 `shared/jenkins-init/` 是副本（`security.groovy` 含密码，不进本仓） |
 | 插件 martech-ops-report | 源码维护在 `Ad-Quanta/jenkins-platform`（本仓 `shared/jenkins-ops-report/` 为快照），由 `jenkins-platform` 流水线编译并更新到 155 `plugins/martech-ops-report.jpi` |
 
-任务共 19 个（2026-12-10 核对）：`ad-products/` 下 activity-core、alnair、martechmng-be；`ai-products/python-insight`；`biz-products/` 下 alphecca-grpc、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api；`biz-products/sirius/` 下 sirius-grpc、sirius-proxy；`biz-products/spica/` 下 spica、spica-go；`biz-products/vega/` 下 vega-api、vega-server；`middleware/jenkins-platform`。共享库除 vega-server（`@bytebase-v5`，Frank 维护）、weather-api（`@v6`）、martechmng-be（`@v7`）外都用 `@master`。
+任务共 24 个业务/平台任务 + 4 个 Flutter App 任务 + 2 个 SCM SDK 任务（2026-12-19 线上只读核对）：`ad-products/` 下 activity-core、adoptrack-auth、alnair、martechmng-be、martechmng-fe、membership-core（`altair` 当前为空文件夹）；`ai-products/python-insight`；`app-products/` 下 flutter-ci、auro-talk/{android,ios}、stepfit/{android,ios}（`@feat/flutter-cd`）、mediation-sdk/{android,ios}（SCM）；`biz-products/` 下 alphecca-grpc、crp-server、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api、`sirius/` 下 sirius-grpc、sirius-proxy、`spica/` 下 spica、spica-go、`vega/` 下 vega-api、vega-server；`middleware/` 下 jenkins-platform、seaweedfs。以上 `@master` 任务共用 `jenkins-library@master`（`1674d2b`），Flutter 任务共用 `feat/flutter-cd`（`4e9e2cb`）。
 
 **改文件夹名或移动任务后**，要同步：角色范围（Role Strategy）、`martech-github-hook.groovy` 里的任务路径、文档。
 
@@ -40,13 +40,13 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 
 ## 方案铁律
 
-- 发布：侧栏「发布」→ 选测试服/正式服 → 选分支 → 点发布。**推代码不自动部署**。
-- 测服：任意非主分支；正式：锁 `main`/`master`，先测服 → **人工审批** → 正式服。
+- 发布：侧栏「发布」→ 选测试服/正式服 → 选分支 →（**正式服必填**「发布说明」，非空非纯空白）→ 点发布。**推代码不自动部署**。
+- 测服：任意非主分支（无需发布说明）；正式：锁 `main`/`master`，先测服 → **管理员审批**（全部全局 `admin` ∪ `<项目>-管理员` `ProdRelease` ∪ `PROD_RELEASERS`，不排除本人）→ 正式服。统一由共享库 `prodApprovalGate`（`master` `35f46a2` / `feat/flutter-cd` `4e9e2cb`）控制与审计（`prod-release-audit.jsonl` + 归档 `prod-release-audit.json`），拦截空说明及 `Restart from Stage -> 部署正式服` 绕过。
 - 打包只在 build worker（01/02/03/04/05，必须一致，见 `shared/docs/节点说明-build-worker.md`）。155 和目标机不打包。
 - 正式镜像在审批前打好，审批后只拉取。
 - 镜像命名：`<仓库名>:<git-sha7>-<arch>`，arch 只写 `amd64` / `arm64`。
 - Dockerfile、compose 在业务仓，跟代码走。
-- 流水线不迁表（共享库默认 `migrate: false`，任务里不写）。
+- 迁表策略：PHP 项目由共享库 `phpImageSettings.groovy` 按 `migrationMode` 控制（`laravelProjects = ['vega-server', 'pollux', 'phact', 'deneb', 'fusionhub', 'proxima', 'spica', 'crp-server']` 默认 `'laravel'` 在切容器前自动执行 `php artisan migrate --force`；其余默认 `'bytebase'`，可在 `Jenkinsfile` 传 `migrationMode` 覆盖）。Go/Python/Next 默认不迁表或走 Bytebase（有 `bytebase/` 目录时）。
 - 内网直连外网，**不装、不配任何代理**。
 - 正式机：`10.0.10.5`、`10.0.10.6`；martech 正式 Tailscale `100.105.26.78`（CD 用 `deployLabel: build`，worker 可登 8722）。
 - 配置文件：测服项目用户可改；正式服仅项目管理员。
