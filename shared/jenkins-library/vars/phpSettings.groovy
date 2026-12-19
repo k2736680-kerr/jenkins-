@@ -54,10 +54,23 @@ ${platformCheck}
 # CI 用 composer 官方镜像 + 国内源，不依赖业务镜像里的扩展。
 # 只有确实缺工具时才装，并加超时，避免整条流水线被 apt 拖死。
 # 依赖源走阿里云镜像：packagist.org 在这批机器上会卡在 Downloading 不动。
+export COMPOSER_HOME="\${COMPOSER_HOME:-/tmp/composer-home-ci}"
+mkdir -p "\$COMPOSER_HOME"
 if command -v composer >/dev/null 2>&1; then
   composer config -g repos.packagist composer https://mirrors.aliyun.com/composer/ || true
   composer config -g github-protocols https || true
   composer config -g process-timeout 900 || true
+fi
+# lock 若烧进腾讯云 dist URL，composer(PHP curl) 常走 HTTP/2 得 567；HTTP/1.1 预取到工作区 file://
+if grep -q 'mirrors.cloud.tencent.com/repository/composer' composer.lock 2>/dev/null; then
+  echo "== CI composer.lock: 腾讯云 dist 改 HTTP/1.1 预取 =="
+  cp -p composer.lock /tmp/ci-composer.lock.tencent.bak
+  if [ -f .ci/composer-prefetch-tencent.php ]; then
+    mkdir -p .composer-dists-prefetch
+    php .ci/composer-prefetch-tencent.php composer.lock "\$(pwd)/.composer-dists-prefetch" "file://\$(pwd)/.composer-dists-prefetch"
+  else
+    echo "WARN: missing .ci/composer-prefetch-tencent.php，跳过预取"
+  fi
 fi
 # lock 里 dev-master 的 dist 在 api.github.com，国内直连会卡；临时改走 GitHub 代理，装完还原
 if grep -q 'https://api.github.com/repos/' composer.lock 2>/dev/null; then
@@ -159,6 +172,11 @@ else
   echo "no phpstan/psalm/analyse script, skip"
 fi
 echo CI_OK
+# 预取会改 lock 的 dist URL；还原后给后续 phpImageBuild 再用
+if [ -f /tmp/ci-composer.lock.tencent.bak ]; then
+  cp -p /tmp/ci-composer.lock.tencent.bak composer.lock
+  echo "== CI composer.lock restored after tests =="
+fi
 """.trim()
 }
 

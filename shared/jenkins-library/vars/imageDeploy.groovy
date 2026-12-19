@@ -22,30 +22,11 @@ def call(Map img, String envName) {
         error("${envName} 环境缺少 host / sshCredential / publishPort")
     }
     def d = e.deploy
-    def bbResult = bytebaseMigration(img.project, envName)
-    def migratedByBytebase = (bbResult == true)
-    def laravelMode = (bbResult == 'laravel')
+    def migratedByBytebase = (img.migrationMode in ['laravel', 'none'])
+        ? false
+        : bytebaseMigration(img.project, envName)
     if (migratedByBytebase && d.preDeploy?.migration == true) {
         d = d + [preDeploy: [:]]
-    }
-    if (laravelMode && !d.preDeploy?.cmd) {
-        def laravelCmd = '''
-if [ ! -f artisan ]; then
-  echo "ERROR: artisan not found in $(pwd)"
-  exit 1
-fi
-echo "== Laravel migration pretend =="
-php artisan migrate --pretend --force
-echo "== Laravel migration execute =="
-php artisan migrate --force
-'''.trim()
-        d = d + [preDeploy: [
-            cmd           : laravelCmd,
-            migration     : true,
-            network       : d.preDeploy?.network ?: 'bridge',
-            mountEnvAsFile: true,
-            addHostGateway: true,
-        ]]
     }
     def work = ".image-deploy-${envName}"
     sh "rm -rf '${work}' && mkdir -p '${work}'"
@@ -193,12 +174,95 @@ php artisan migrate --force
                 echo "remote dir: $RD  as ${REMOTE}"
                 tar -C "$WORK" -cf - . | ssh $SSH_OPTS -p "$DEPLOY_PORT" "$REMOTE" "tar -C '$RD' -xf -"
                 set +e
-                ssh $SSH_OPTS -p "$DEPLOY_PORT" "$REMOTE" \
-                  "cd '$RD' && set -a && . ./deploy.env && set +a && bash ./deploy.sh; ec=\\$?; rm -rf '$RD'; exit \\$ec"
-                ec=$?
+                {
+                  ssh $SSH_OPTS -p "$DEPLOY_PORT" "$REMOTE" \
+                    "cd '$RD' && set -a && . ./deploy.env && set +a && bash ./deploy.sh; ec=\\$?; rm -rf '$RD'; exit \\$ec"
+                  echo $? > "$WORK/ssh.rc"
+                } 2>&1 | tee "$WORK/deploy.out"
+                ec=$(cat "$WORK/ssh.rc")
+                if [ -f "$WORK/deploy.out" ] && grep -q "=== MIGRATION_PREVIEW_BEGIN ===" "$WORK/deploy.out"; then
+                  awk '/=== MIGRATION_PREVIEW_BEGIN ===/{flag=1;next}/=== MIGRATION_PREVIEW_END ===/{flag=0}flag' "$WORK/deploy.out" > migration-preview.txt || true
+                fi
                 rm -rf "$WORK"
                 exit $ec
             '''
+            if (envName == 'test' && fileExists('migration-preview.txt')) {
+                recordMigrationPreview('test')
+            } else if (envName == 'test' && !env.CD_MIGRATION_SUMMARY) {
+                env.CD_MIGRATION_HAS_CHANGE = 'false'
+                env.CD_MIGRATION_SUMMARY = '无数据库变更'
+            }
+        }
+    }
+}
+
+def recordMigrationPreview(String envLabel) {
+    def previewText = readFile('migration-preview.txt').trim()
+    archiveArtifacts artifacts: 'migration-preview.txt', allowEmptyArchive: true
+    env.CD_MIGRATION_URL = "${env.BUILD_URL}artifact/migration-preview.txt"
+    if (!previewText || previewText.contains('Nothing to migrate')) {
+        env.CD_MIGRATION_HAS_CHANGE = 'false'
+        env.CD_MIGRATION_SUMMARY = (envLabel == 'prod') ? '无数据库变更（正式库已核对）' : '无数据库变更'
+    } else {
+        def names = previewText.readLines()
+            .collect { it.trim() }
+            .findAll { it ==~ /^\d{4}_\d{2}_\d{2}_\d{6}_.+$/ || it.contains('...') }
+            .collect { it.replaceAll(/\s*\.{2,}.*$/, '').trim() }
+            .findAll { it }
+            .unique()
+        env.CD_MIGRATION_HAS_CHANGE = 'true'
+        def prefix = (envLabel == 'prod') ? '正式库待执行' : '有'
+        env.CD_MIGRATION_SUMMARY = names
+            ? "${prefix} ${names.size()} 条变更：${names.take(3).join(', ')}${names.size() > 3 ? ' 等' : ''}"
+            : "${prefix}数据库变更（请点链接核对 SQL）"
+    }
+}
+
+def preview(Map img, String envName) {
+    def e = img.envs[envName]
+    def image = [test: env.CD_TEST_IMAGE, prod: env.CD_PROD_IMAGE][envName] ?: ''
+    if (!image || !e?.host || !e?.sshCredential || img.migrationMode != 'laravel') {
+        return
+    }
+    def preDeploy = e.deploy?.preDeploy ?: [:]
+    if (!preDeploy.cmd) {
+        return
+    }
+    withCredentials([
+        sshUserPrivateKey(credentialsId: e.sshCredential, keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_CRED_USER'),
+        usernamePassword(credentialsId: e.registryCredential, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD'),
+    ]) {
+        withEnv([
+            "DEPLOY_HOST=${e.host}", "DEPLOY_PORT=${e.sshPort}", "DEPLOY_USER=${e.sshUser}",
+            "IMAGE=${image}", "REGISTRY_HOST=${e.registryHost}",
+            "ENV_FILE=${e.envFile ?: ''}", "PRE_NETWORK=${preDeploy.network ?: 'bridge'}",
+        ]) {
+            sh '''
+                set +x
+                set -euo pipefail
+                SSH_OPTS="-i $SSH_KEY -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20"
+                REMOTE="${DEPLOY_USER}@${DEPLOY_HOST}"
+                OUT=$(mktemp)
+                trap 'rm -f "$OUT"' EXIT
+                {
+                  printf '%s\n' "$REGISTRY_PASSWORD" | ssh $SSH_OPTS -p "$DEPLOY_PORT" "$REMOTE" "
+                    set -e
+                    if ! docker image inspect '$IMAGE' >/dev/null 2>&1; then
+                      docker login -u '$REGISTRY_USER' --password-stdin '$REGISTRY_HOST' >/dev/null
+                      docker pull '$IMAGE'
+                    fi
+                    docker run --rm --network '$PRE_NETWORK' --entrypoint /bin/sh \
+                      --add-host=host.docker.internal:host-gateway \
+                      ${ENV_FILE:+-v $ENV_FILE:/var/www/html/.env:ro} \
+                      '$IMAGE' -c 'php artisan migrate --pretend --force'
+                  "
+                } > "$OUT"
+                {
+                  echo "=== ${IMAGE} (${DEPLOY_HOST}) 只读预演 ==="
+                  cat "$OUT"
+                } > migration-preview.txt
+            '''
+            recordMigrationPreview(envName)
         }
     }
 }

@@ -33,6 +33,8 @@ def normalize(Map cfg) {
     def containerPort = txt(d.containerPort, '80')
     // 缺省关闭。只有显式 true 才跑正式阶段；关掉时 prod 可以不写 host / publishPort / sshCredential。
     def enableProd = (cfg.enableProd == true || cfg.enableProd?.toString() == 'true')
+    def laravelProjects = ['vega-server', 'pollux', 'phact', 'deneb', 'fusionhub', 'proxima']
+    def migrationMode = txt(cfg.migrationMode, laravelProjects.contains(project) ? 'laravel' : 'bytebase').toLowerCase()
 
     def envs = [:]
     def defs = [['test', asMap(cfg.test), 'linux/amd64'], ['prod', asMap(cfg.prod), null]]
@@ -54,11 +56,29 @@ def normalize(Map cfg) {
         if (!(name == 'prod' && !enableProd) && !publishPort) {
             throw new IllegalArgumentException("缺少 ${name}.publishPort")
         }
-        def migrate = (raw.migrate != null) ? (raw.migrate == true || raw.migrate?.toString() == 'true')
-            : (cfg.migrate == true || cfg.migrate?.toString() == 'true')
-        def migrateCmd = txt(raw.migrateCmd, cfg.migrateCmd, 'php artisan migrate --force')
+        def explicitFalse = (raw.migrate == false || raw.migrate?.toString() == 'false')
+        def migrate = (migrationMode == 'laravel')
+            ? ((name in ['test', 'prod']) && !explicitFalse)
+            : ((raw.migrate != null) ? (raw.migrate == true || raw.migrate?.toString() == 'true')
+                : (cfg.migrate == true || cfg.migrate?.toString() == 'true'))
+        def defaultLaravelCmd = '''if [ ! -f artisan ]; then
+  echo "ERROR: artisan not found in $(pwd)"
+  exit 1
+fi
+echo "=== MIGRATION_PREVIEW_BEGIN ==="
+php artisan migrate --pretend --force
+echo "=== MIGRATION_PREVIEW_END ==="
+echo "== Laravel migration execute =="
+php artisan migrate --force'''
+        def migrateCmd = txt(raw.migrateCmd, cfg.migrateCmd, (migrationMode == 'laravel') ? defaultLaravelCmd : 'php artisan migrate --force')
         // 迁表：切容器前用新镜像跑一次。失败不切换（deploy.sh 的 pre-deploy 语义）
-        def preDeploy = migrate ? [cmd: migrateCmd, migration: true, network: txt(d.migrateNetwork, 'bridge')] : [:]
+        def preDeploy = migrate ? [
+            cmd           : migrateCmd,
+            migration     : true,
+            network       : txt(d.migrateNetwork, 'bridge'),
+            mountEnvAsFile: (migrationMode == 'laravel'),
+            addHostGateway: (migrationMode == 'laravel'),
+        ] : [:]
         envs[name] = [
             name              : name,
             target            : txt(raw.target, name),
@@ -104,6 +124,7 @@ def normalize(Map cfg) {
         envs              : envs,
         buildPlatforms    : txt(cfg.buildPlatforms, 'auto'),
         enableProd        : enableProd,
+        migrationMode     : migrationMode,
     ]
 }
 

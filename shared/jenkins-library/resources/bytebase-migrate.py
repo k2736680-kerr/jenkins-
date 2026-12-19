@@ -45,10 +45,9 @@ def pack(app):
     MANIFEST.write_text(json.dumps({"targets": targets, "app": app, "commit": os.environ["BB_COMMIT"],
                                    "laravel": sorted(laravel), "files": [files[v] for v in sorted(files)]}))
 
-def classify_laravel(manifest, cutover, pending_files):
-    files = {file["path"] for file in pending_files}
+def check_laravel(manifest, cutover):
+    files = {file["path"] for file in manifest["files"]}
     historical = set(cutover.get("applied") or [])
-    unmatched = []
     for name in sorted(set(manifest["laravel"]) - historical):
         version = re.fullmatch(r"(\d{4})_(\d{2})_(\d{2})_(\d{6})_(.+)", name)
         if not version:
@@ -56,18 +55,11 @@ def classify_laravel(manifest, cutover, pending_files):
         stamp = "".join(version.groups()[:4])
         expected = f"bytebase/migrations/{stamp}_{version[5]}.sql"
         if expected not in files:
-            unmatched.append((name, expected))
+            raise RuntimeError(f"Laravel migration {name} requires reviewed SQL at {expected}")
     for file in manifest["files"]:
         stamp = Path(file["path"]).name.split("_", 1)[0]
         if len(stamp) != 14 or not stamp.isdigit():
             raise RuntimeError("Bytebase SQL 文件名必须是 14 位时间戳： " + file["path"])
-    if not unmatched:
-        return "sql"
-    if not pending_files:
-        print("Bytebase: pure Laravel PHP migrations detected (no SQL files): " + ", ".join(name for name, _ in unmatched))
-        return "laravel"
-    details = ", ".join(f"{name} (missing {expected})" for name, expected in unmatched)
-    raise RuntimeError(f"Mixed SQL and unpaired Laravel migrations are not allowed: {details}")
 
 def resolve_target(app, track, manifest):
     """target 的唯一来源：仓库 bytebase/targets.json。"""
@@ -90,19 +82,17 @@ def run(app, track):
     cutover = json.loads(CUTOVER.read_text()).get(app, {}).get(track) or {}
     target = resolve_target(app, track, manifest)
 
-    floor = cutover.get("floor")
-    if files and floor is None:
-        raise RuntimeError(f"{app}/{track} 缺少基线 floor：请在 resources/bytebase-cutover.json 里补")
-    pending_files = [f for f in files if int(f["version"]) > int(floor)] if floor is not None else list(files)
-    if cutover and classify_laravel(manifest, cutover, pending_files) == "laravel":
-        return 79
     if not files:
         print("Bytebase: no migration SQL in the published commit.")
         return
-    files = pending_files
+    floor = cutover.get("floor")
+    if floor is None:
+        raise RuntimeError(f"{app}/{track} 缺少基线 floor：请在 resources/bytebase-cutover.json 里补")
+    files = [f for f in files if int(f["version"]) > int(floor)]
     if not files:
         print(f"Bytebase: no SQL newer than floor {floor}.")
         return
+    check_laravel(manifest, cutover)
 
     opener = urllib.request.build_opener(NoRedirect)
     token = None
@@ -145,7 +135,22 @@ def run(app, track):
     if spec["changeDatabaseConfig"]["targets"] != [target]:
         raise RuntimeError("Existing migration plan has a different target")
     name = plan["name"] + "/rollout"
-    print(f"Bytebase: {plan['name']} for {target}", flush=True)
+    plan_url = f"https://bytebase.moyoung.com/{plan['name']}"
+    print(f"Bytebase: {plan['name']} for {target} ({plan_url})", flush=True)
+    preview_lines = [
+        f"Bytebase Target: {target}",
+        f"Bytebase Plan: {plan_url}",
+        f"Files ({len(files)}):",
+    ]
+    for f in files:
+        sql_text = base64.b64decode(f["statement"]).decode("utf-8", errors="replace").strip()
+        preview_lines.append(f"\n-- {f['path']} --\n{sql_text}")
+    Path(".bytebase-preview.txt").write_text("\n".join(preview_lines) + "\n", encoding="utf-8")
+    Path(".bytebase-summary.json").write_text(json.dumps({
+        "count": len(files),
+        "files": [Path(f["path"]).name for f in files],
+        "planUrl": plan_url,
+    }), encoding="utf-8")
     rollout = (call("RolloutService/GetRollout", {"name": name}) if plan.get("hasRollout")
                else call("RolloutService/CreateRollout", {"parent": plan["name"], "target": "environments/" + track}))
     stage, = rollout["stages"]

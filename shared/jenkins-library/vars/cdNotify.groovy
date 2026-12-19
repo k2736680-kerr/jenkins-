@@ -31,15 +31,23 @@ def call(String event, Map args = [:]) {
     def trigger = triggerName()
     def card
 
+    def migSummary = txt(env.CD_MIGRATION_SUMMARY)
+    def migUrl = txt(env.CD_MIGRATION_URL)
+    def migRow = migSummary ? ['库表变更', migUrl ? "${migSummary}（[查看SQL](${migUrl})）" : migSummary] : null
+
     switch (event) {
         case 'testAuto':
+            def autoRows = [['合分支', merger], ['版本', sha], ['说明', subject]]
+            if (migRow) {
+                autoRows << migRow
+            }
             card = [
                 result  : 'success',
                 envName : "${branch}→测试服",
                 headline: "【${branch} → 测试服】已部署",
                 who     : author ?: '未知',
                 whoLabel: '写代码',
-                rows    : [['合分支', merger], ['版本', sha], ['说明', subject]],
+                rows    : autoRows,
             ]
             break
         case 'prPending':
@@ -55,13 +63,17 @@ def call(String event, Map args = [:]) {
             ]
             break
         case 'testDeployed':
+            def tdRows = merger ? [['写代码', author], ['版本', sha], ['说明', subject]] : [['版本', sha], ['说明', subject]]
+            if (migRow) {
+                tdRows << migRow
+            }
             card = [
                 result  : 'success',
                 envName : "${branch}→测试服·待正式",
                 headline: "【${branch} → 测试服】部署成功，待发正式服",
                 who     : merger ?: (author ?: '未知'),
                 whoLabel: merger ? '合分支' : '写代码',
-                rows    : [['写代码', author], ['版本', sha], ['说明', subject]],
+                rows    : tdRows,
                 tip     : '验收通过后，到 Jenkins 点「发布正式服」。',
             ]
             break
@@ -100,13 +112,22 @@ def call(String event, Map args = [:]) {
                 envName = branch ? "${branch}·验证" : '验证'
                 headline = '验证失败，还没有部署'
             }
+            def failWhoLabel = approver ? '发布人' : (merger ? '合分支' : (author ? '写代码' : '发起人'))
+            def failRows = []
+            if (failWhoLabel != '写代码') {
+                failRows << ['写代码', author]
+            }
+            if (failWhoLabel != '合分支') {
+                failRows << ['合分支', merger]
+            }
+            failRows.addAll([['版本', sha], ['说明', subject]])
             card = [
                 result  : 'fail',
                 envName : envName,
                 headline: headline,
                 who     : approver ?: (merger ?: (author ?: (txt(env.STARTER) ?: '未知'))),
-                whoLabel: approver ? '发布人' : '写代码',
-                rows    : [['写代码', author], ['合分支', merger], ['版本', sha], ['说明', subject]],
+                whoLabel: failWhoLabel,
+                rows    : failRows,
                 tip     : verified ? '镜像会回滚；库表迁移不自动撤销。' : '',
             ]
             break

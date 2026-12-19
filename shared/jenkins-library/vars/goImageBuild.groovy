@@ -9,31 +9,35 @@
 // 打包方式：先在编译层镜像里交叉编译，再把程序复制进目标架构的运行层。
 // 镜像构建不执行命令。审批之后的部署只 pull，不再编译。
 
-def call(Map img) {
-    def sha = (env.GIT_SHA ?: '').toString().trim()
-    def full = (env.GIT_FULL ?: '').toString().trim()
-    if (!sha) {
-        error('GIT_SHA 为空，无法给镜像打 tag')
+def call(Map img, Map plan = null) {
+    if (plan == null) {
+        plan = cdImageCheck.plan(img)
     }
-    def shortSha = sha.length() > 7 ? sha.substring(0, 7) : sha
+    def shortSha = plan.shortSha
     def test = img.envs.test
     def prod = img.envs.prod
-    def mode = (img.buildPlatforms ?: 'auto').toString()
+    def mode = plan.mode
+    def buildProdArch = plan.buildProdArch
     // build.revisionShort=true：REVISION 传 7 位（业务仓用 REVISION 写版本号且不能改仓时）；默认 false 仍是 40 位。
+    def full = (env.GIT_FULL ?: '').toString().trim()
+    def sha = (env.GIT_SHA ?: shortSha).toString().trim()
     def revisionShort = (test?.build?.revisionShort == true || test?.build?.revisionShort?.toString() == 'true')
     def revision = revisionShort ? shortSha : (full ?: sha)
     if (revisionShort) {
         echo "build.revisionShort=true，REVISION=${revision}"
     }
 
-    def testImage = "${test.imageRepo}:${shortSha}-${test.arch}".toString()
-    def prodImage = "${prod.imageRepo}:${shortSha}-${prod.arch}".toString()
+    def testImage = plan.testImage
+    def prodImage = plan.prodImage
+    def sameRepo = plan.sameRepo
+    def testExists = plan.testExists
+    def prodExists = plan.prodExists
 
-    // 同一个 commit + 同一个 Dockerfile 产出的标签是确定的：仓库里已有就跳过构建。
-    // 同仓但异构时标签不同（-amd64 / -arm64），必须分别检查，不能用 sameRepo 把 testExists 当成 prodExists。
-    def sameRepo = test.imageRepo == prod.imageRepo
-    def testExists = imageExists(test, testImage)
-    def prodExists = (sameRepo && test.arch == prod.arch) ? testExists : imageExists(prod, prodImage)
+    if (plan.allExist) {
+        echo "skip build（本次轨道所需镜像已全部存在）: test=${testImage}" + (buildProdArch && prodImage != testImage ? " prod=${prodImage}" : '')
+        cdImageCheck.applyEnv(img, plan)
+        return
+    }
 
     if (testExists) {
         echo "skip build（已存在）: ${testImage}"
@@ -42,18 +46,24 @@ def call(Map img) {
     }
 
     if (test.arch != prod.arch) {
-        if (prodExists) {
-            echo "skip build（已存在）: ${prodImage}"
+        if (!buildProdArch) {
+            echo "skip build（测试轨道暂不打正式架构 ${prod.arch}）: ${prodImage}"
         } else {
-            buildOne(prod, prodImage, revision)
-        }
-        if (!testExists && !prodExists) {
-            compareImages(img, testImage, prodImage)
-        } else {
-            echo 'skip compare：至少一张镜像已在仓库存在，沿用上次构建时的对比结果'
+            if (prodExists) {
+                echo "skip build（已存在）: ${prodImage}"
+            } else {
+                buildOne(prod, prodImage, revision)
+            }
+            if (!testExists && !prodExists) {
+                compareImages(img, testImage, prodImage)
+            } else {
+                echo 'skip compare：至少一张镜像已在仓库存在，沿用上次构建时的对比结果'
+            }
         }
     } else if (!sameRepo) {
-        if (prodExists) {
+        if (!buildProdArch) {
+            echo "skip retag（测试轨道）: ${prodImage}"
+        } else if (prodExists) {
             echo "skip retag（已存在）: ${prodImage}"
         } else {
             retagPush(prod, testImage, prodImage)
@@ -62,10 +72,10 @@ def call(Map img) {
         prodImage = testImage
     }
 
-    if (mode == 'both' && test.arch == prod.arch) {
-        def other = test.arch == 'amd64' ? 'arm64' : 'amd64'
-        def otherImage = "${test.imageRepo}:${shortSha}-${other}".toString()
-        if (imageExists(test, otherImage)) {
+    if (plan.needOther) {
+        def other = plan.otherArch
+        def otherImage = plan.otherImage
+        if (plan.otherExists) {
             echo "skip build（已存在）: ${otherImage}"
         } else {
             buildOne(envForArch(test, other), otherImage, revision)
@@ -73,19 +83,12 @@ def call(Map img) {
         }
     }
 
-    env.CD_TEST_IMAGE = testImage
-    env.CD_IMAGE = testImage
-    env.CD_PROD_IMAGE = prodImage
-
-    def testExtraLines = []
-    def prodExtraLines = []
-    (test?.build?.extraImages ?: []).each { ex ->
-        if (!ex?.placeholder || !ex?.dockerfile || !ex?.imageRepo) {
-            error("build.extraImages 缺少 placeholder / dockerfile / imageRepo")
-        }
-        def exTestImg = "${ex.imageRepo}:${shortSha}-${test.arch}".toString()
+    (plan.extras ?: []).each { item ->
+        def ex = item.spec
+        def exTestImg = item.testImage
         def exProdRepo = ex.prodImageRepo ?: ex.imageRepo
-        def exProdImg = "${exProdRepo}:${shortSha}-${prod.arch}".toString()
+        def exProdImg = item.prodImage
+        def exSameRepo = item.sameRepo
 
         def exTestEnv = new LinkedHashMap(test)
         exTestEnv.imageRepo = ex.imageRepo
@@ -97,65 +100,36 @@ def call(Map img) {
         exProdEnv.registryHost = exProdRepo.split('/')[0]
         exProdEnv.build = prod.build + [dockerfile: ex.dockerfile, binaries: [], goImageFromDockerfile: true, context: ex.context ?: prod.build.context]
 
-        def exSameRepo = ex.imageRepo == exProdRepo
-        def exTestExists = imageExists(exTestEnv, exTestImg)
-        def exProdExists = (exSameRepo && test.arch == prod.arch) ? exTestExists : imageExists(exProdEnv, exProdImg)
-
-        if (exTestExists) {
+        if (item.testExists) {
             echo "skip build（已存在）: ${exTestImg}"
         } else {
             buildOne(exTestEnv, exTestImg, revision)
         }
         if (test.arch != prod.arch) {
-            if (exProdExists) {
+            if (!buildProdArch) {
+                echo "skip build（测试轨道暂不打正式架构 ${prod.arch}）: ${exProdImg}"
+            } else if (item.prodExists) {
                 echo "skip build（已存在）: ${exProdImg}"
             } else {
                 buildOne(exProdEnv, exProdImg, revision)
             }
         } else if (!exSameRepo) {
-            if (exProdExists) {
+            if (!buildProdArch) {
+                echo "skip retag（测试轨道）: ${exProdImg}"
+            } else if (item.prodExists) {
                 echo "skip retag（已存在）: ${exProdImg}"
             } else {
                 retagPush(exProdEnv, exTestImg, exProdImg)
             }
-        } else {
-            exProdImg = exTestImg
         }
-        testExtraLines << "${ex.placeholder}|${exTestImg}"
-        prodExtraLines << "${ex.placeholder}|${exProdImg}"
     }
-    env.CD_TEST_EXTRA_IMAGES = testExtraLines.join('\n')
-    env.CD_PROD_EXTRA_IMAGES = prodExtraLines.join('\n')
 
-    if (img.envs.backup) {
-        if (img.envs.backup.arch != prod.arch) {
-            error("备用环境架构 " + img.envs.backup.arch + " 与正式 " + prod.arch + " 不一致，暂不支持自动构建")
-        }
-        env.CD_BACKUP_IMAGE = prodImage
-    }
-    echo "镜像 test=${env.CD_TEST_IMAGE} prod=${env.CD_PROD_IMAGE}"
+    cdImageCheck.applyEnv(img, plan)
 }
 
-/** 仓库里是否已有这个镜像标签（私有仓先登录）。FORCE_BUILD=true 时当作不存在。 */
+/** 仓库里是否已有这个镜像标签（委托 cdImageCheck，明确 404 才返回 false）。 */
 def imageExists(Map e, String image) {
-    if (env.CD_FORCE_BUILD == 'true') {
-        echo "FORCE_BUILD=true，忽略仓库里已有的 ${image}"
-        return false
-    }
-    def exists = false
-    withCredentials([usernamePassword(credentialsId: e.registryCredential, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {
-        withEnv(["REG_HOST=${e.registryHost}", "IMG=${image}"]) {
-            def rc = sh(returnStatus: true, script: '''
-                set +x
-                export DOCKER_CONFIG="$(mktemp -d)"
-                trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-                printf '%s' "$REGISTRY_PASSWORD" | docker login "$REG_HOST" --username "$REGISTRY_USER" --password-stdin >/dev/null 2>&1 || true
-                docker manifest inspect "$IMG" >/dev/null 2>&1
-            ''')
-            exists = (rc == 0)
-        }
-    }
-    return exists
+    return cdImageCheck.exists(e, image)
 }
 
 /** 同一套编译参数，换成另一个架构的运行层。 */
@@ -383,8 +357,16 @@ def retagPush(Map e, String from, String to) {
                 docker_login_one() {
                   printf '%s' "$REGISTRY_PASSWORD" | docker login "$1" --username "$REGISTRY_USER" --password-stdin >/dev/null
                 }
-                trap 'docker logout "$HOST" >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+                trap 'docker logout "$HOST" >/dev/null 2>&1 || true; if [ -n "${FROM_HOST:-}" ] && [ "$FROM_HOST" != "$HOST" ]; then docker logout "$FROM_HOST" >/dev/null 2>&1 || true; fi; rm -rf "$DOCKER_CONFIG"' EXIT
+                FROM_HOST="${FROM_IMAGE%%/*}"
+                if [ "$FROM_HOST" != "$HOST" ]; then
+                  retry_cmd "docker login $FROM_HOST" 5 5 -- docker_login_one "$FROM_HOST"
+                fi
                 retry_cmd "docker login $HOST" 5 5 -- docker_login_one "$HOST"
+                if ! docker image inspect "$FROM_IMAGE" >/dev/null 2>&1; then
+                  echo "local missing ${FROM_IMAGE}, pulling before retag"
+                  retry_cmd "docker pull $FROM_IMAGE" 5 5 -- docker pull "$FROM_IMAGE"
+                fi
                 docker tag "$FROM_IMAGE" "$TO_IMAGE"
                 retry_cmd "docker push $TO_IMAGE" 5 5 -- docker_push_with_blob_repair "$TO_IMAGE"
             '''

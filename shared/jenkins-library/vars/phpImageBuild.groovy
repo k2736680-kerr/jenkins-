@@ -4,24 +4,26 @@
 // 镜像由业务仓根 Dockerfile 构建，基础镜像用 ARG TARGETARCH 选，所以 amd64 / arm64 共用一份 Dockerfile。
 // 构建前保证 vendor 在构建上下文里（Dockerfile 是 COPY . .）：没有就 composer install --no-dev。
 
-def call(Map img) {
-    def sha = (env.GIT_SHA ?: '').toString().trim()
-    if (!sha) {
-        error('GIT_SHA 为空，无法给镜像打 tag')
+def call(Map img, Map plan = null) {
+    if (plan == null) {
+        plan = cdImageCheck.plan(img)
     }
-    def shortSha = sha.length() > 7 ? sha.substring(0, 7) : sha
     def test = img.envs.test
     def prod = img.envs.prod
-    def mode = (img.buildPlatforms ?: 'auto').toString()
+    def buildProdArch = plan.buildProdArch
+    def testImage = plan.testImage
+    def prodImage = plan.prodImage
+    def sameRepo = plan.sameRepo
 
-    def testImage = "${test.imageRepo}:${shortSha}-${test.arch}".toString()
-    def prodImage = "${prod.imageRepo}:${shortSha}-${prod.arch}".toString()
+    if (plan.allExist) {
+        echo "skip build（本次轨道所需镜像已全部存在）: test=${testImage}" + (buildProdArch && prodImage != testImage ? " prod=${prodImage}" : '')
+        cdImageCheck.applyEnv(img, plan)
+        return
+    }
 
-    def sameRepo = test.imageRepo == prod.imageRepo
-    def testExists = imageExists(test, testImage)
     // vendor 准备只做一次，而且只在真的要构建时才做（先查镜像，省掉几分钟 composer）
     def prepared = false
-    if (testExists) {
+    if (plan.testExists) {
         echo "skip build（已存在）: ${testImage}"
     } else {
         prepareBuild(test)
@@ -31,9 +33,9 @@ def call(Map img) {
 
     if (test.arch != prod.arch) {
         if (sameRepo) {
-            // 同仓库不同架构：再打一张
-            def prodExists = imageExists(prod, prodImage)
-            if (prodExists) {
+            if (!buildProdArch) {
+                echo "skip build（测试轨道暂不打正式架构 ${prod.arch}）: ${prodImage}"
+            } else if (plan.prodExists) {
                 echo "skip build（已存在）: ${prodImage}"
             } else {
                 if (!prepared) {
@@ -46,15 +48,19 @@ def call(Map img) {
             error("测试与正式仓库不同（${test.imageRepo} / ${prod.imageRepo}），暂不支持")
         }
     } else if (!sameRepo) {
-        retagPush(prod, testImage, prodImage)
-    } else {
-        prodImage = testImage
+        if (!buildProdArch) {
+            echo "skip retag（测试轨道）: ${prodImage}"
+        } else if (plan.prodExists) {
+            echo "skip retag（已存在）: ${prodImage}"
+        } else {
+            retagPush(prod, testImage, prodImage)
+        }
     }
 
-    if (mode == 'both' && test.arch == prod.arch) {
-        def other = test.arch == 'amd64' ? 'arm64' : 'amd64'
-        def otherImage = "${test.imageRepo}:${shortSha}-${other}".toString()
-        if (imageExists(test, otherImage)) {
+    if (plan.needOther) {
+        def other = plan.otherArch
+        def otherImage = plan.otherImage
+        if (plan.otherExists) {
             echo "skip build（已存在）: ${otherImage}"
         } else {
             def e = new LinkedHashMap(test)
@@ -68,16 +74,7 @@ def call(Map img) {
         }
     }
 
-    env.CD_TEST_IMAGE = testImage
-    env.CD_IMAGE = testImage
-    env.CD_PROD_IMAGE = prodImage
-    if (img.envs.backup) {
-        if (img.envs.backup.arch != prod.arch) {
-            error("备用环境架构 ${img.envs.backup.arch} 与正式 ${prod.arch} 不一致，备用服复用正式镜像，必须同架构")
-        }
-        env.CD_BACKUP_IMAGE = prodImage
-    }
-    echo "镜像 test=${env.CD_TEST_IMAGE} prod=${env.CD_PROD_IMAGE}"
+    cdImageCheck.applyEnv(img, plan)
 }
 
 /** 构建前的一次性准备：vendor 与 .dockerignore。 */
@@ -86,26 +83,9 @@ def prepareBuild(Map e) {
     prepareContext(e)
 }
 
-/** 仓库里是否已有这个镜像标签（私有仓先登录）。FORCE_BUILD=true 时当作不存在。 */
+/** 仓库里是否已有这个镜像标签（委托 cdImageCheck，明确 404 才返回 false）。 */
 def imageExists(Map e, String image) {
-    if (env.CD_FORCE_BUILD == 'true') {
-        echo "FORCE_BUILD=true，忽略仓库里已有的 ${image}"
-        return false
-    }
-    def exists = false
-    withCredentials([usernamePassword(credentialsId: e.registryCredential, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {
-        withEnv(["REG_HOST=${e.registryHost}", "IMG=${image}"]) {
-            def rc = sh(returnStatus: true, script: '''
-                set +x
-                export DOCKER_CONFIG="$(mktemp -d)"
-                trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-                printf '%s' "$REGISTRY_PASSWORD" | docker login "$REG_HOST" --username "$REGISTRY_USER" --password-stdin >/dev/null 2>&1 || true
-                docker manifest inspect "$IMG" >/dev/null 2>&1
-            ''')
-            exists = (rc == 0)
-        }
-    }
-    return exists
+    return cdImageCheck.exists(e, image)
 }
 
 /** 构建上下文必须有 vendor（Dockerfile 是 COPY . .），且不能带 dev 包。
@@ -140,6 +120,25 @@ def ensureVendor(Map e) {
               if [ -f "$LOCK_BAK" ]; then cp -p "$LOCK_BAK" composer.lock; rm -f "$LOCK_BAK"; echo "composer.lock restored"; fi
             }
             trap restore_lock EXIT
+            # CI 若未还原 lock，可能残留 file:///… 预取路径；先尽量回到 git 版再预取
+            if grep -q 'composer-dists-prefetch' composer.lock 2>/dev/null; then
+              echo "composer.lock: 发现残留 file:// 预取 URL，尝试 git checkout 还原"
+              git checkout -- composer.lock 2>/dev/null || true
+            fi
+            if grep -q 'mirrors.cloud.tencent.com/repository/composer' composer.lock 2>/dev/null; then
+              [ -f "$LOCK_BAK" ] || cp -p composer.lock "$LOCK_BAK"
+              echo "composer.lock: 腾讯云 dist 改 HTTP/1.1 预取"
+              PREFETCH_DIR="$PWD/.composer-dists-prefetch"
+              mkdir -p "$PREFETCH_DIR"
+              if [ ! -f .ci/composer-prefetch-tencent.php ]; then
+                echo "WARN: 缺少 .ci/composer-prefetch-tencent.php，腾讯云 dist 预取跳过"
+              else
+                # 用 php-ci 容器预取（宿主不一定有 php；--network=host + HTTP/1.1）
+                # 已有 zip 会复用，CI 阶段写过 .composer-dists-prefetch 时可跳过下载
+                docker run --rm --network=host -v "$PWD":/app -w /app "$COMPOSER_IMAGE" \
+                  php .ci/composer-prefetch-tencent.php composer.lock /app/.composer-dists-prefetch 'file:///app/.composer-dists-prefetch'
+              fi
+            fi
             if grep -q 'https://api.github.com/repos/' composer.lock 2>/dev/null; then
               PROXY=""
               for p in https://gh-proxy.com/ https://ghfast.top/; do
@@ -148,7 +147,7 @@ def ensureVendor(Map e) {
                 fi
               done
               if [ -n "$PROXY" ]; then
-                cp -p composer.lock "$LOCK_BAK"
+                [ -f "$LOCK_BAK" ] || cp -p composer.lock "$LOCK_BAK"
                 sed -i "s|https://api.github.com/|${PROXY}https://api.github.com/|g; s|https://github.com/|${PROXY}https://github.com/|g" composer.lock
                 echo "composer.lock: GitHub 包改走 ${PROXY}"
               else
@@ -156,11 +155,13 @@ def ensureVendor(Map e) {
               fi
             fi
             docker run --rm --network=host --user "$(id -u):$(id -g)" \
-              -e HOME=/tmp -e COMPOSER_CACHE_DIR=/tmp/composer-cache \
+              -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer-home \
+              -e COMPOSER_CACHE_DIR=/tmp/composer-cache \
               -e COMPOSER_ALLOW_SUPERUSER=1 -e COMPOSER_PROCESS_TIMEOUT=900 \
               -v "$PWD":/app -w /app "$COMPOSER_IMAGE" \
               bash -lc '
                 set -euo pipefail
+                mkdir -p "$COMPOSER_HOME"
                 git config --global --add safe.directory /app || true
                 git config --global --add safe.directory "*" || true
                 composer config -g repos.packagist composer https://mirrors.aliyun.com/composer/ || true
@@ -279,9 +280,17 @@ def retagPush(Map e, String from, String to) {
             sh '''
                 set -euo pipefail
                 export DOCKER_CONFIG="$(mktemp -d)"
-                trap 'docker logout "$REGISTRY_HOST" >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+                trap 'docker logout "$REGISTRY_HOST" >/dev/null 2>&1 || true; if [ -n "${FROM_HOST:-}" ] && [ "$FROM_HOST" != "$REGISTRY_HOST" ]; then docker logout "$FROM_HOST" >/dev/null 2>&1 || true; fi; rm -rf "$DOCKER_CONFIG"' EXIT
                 . ./.docker-push-repair.sh
+                FROM_HOST="${FROM_IMAGE%%/*}"
+                if [ "$FROM_HOST" != "$REGISTRY_HOST" ]; then
+                  printf '%s' "$REGISTRY_PASSWORD" | docker login "$FROM_HOST" --username "$REGISTRY_USER" --password-stdin >/dev/null
+                fi
                 printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" --username "$REGISTRY_USER" --password-stdin >/dev/null
+                if ! docker image inspect "$FROM_IMAGE" >/dev/null 2>&1; then
+                  echo "local missing ${FROM_IMAGE}, pulling before retag"
+                  docker pull "$FROM_IMAGE"
+                fi
                 docker tag "$FROM_IMAGE" "$TO_IMAGE"
                 docker_push_with_blob_repair "$TO_IMAGE"
             '''

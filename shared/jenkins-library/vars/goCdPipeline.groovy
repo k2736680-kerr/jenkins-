@@ -187,24 +187,35 @@ def call(Map cfg = [:]) {
                             echo 'FLOW_TEST=true, skip unit tests (CD flow only)'
                         }
 
-                        goVerify(
-                            checkout: false,
-                            checkMigrations: checkMigrations && !flowTest,
-                            test: env.RUN_TEST != 'false',
-                            image: resolved.image,
-                            testCmd: resolved.testCmd,
-                            env: resolved.env
-                        )
+                        def needBuildOrDeploy = (env.SKIP_DEPLOY != 'true' || env.BUILD_ONLY == 'true') && !(prMode && env.CD_TRACK == 'prod')
+                        def imgPlan = needBuildOrDeploy ? cdImageCheck.plan(img) : null
 
-                        // 验证通过后，在同一个工作区打镜像（验过的 = 部署的）。
-                        // PR 模式的正式分支：要等合并后复验，镜像在「合并并复验」阶段打。
-                        if ((env.SKIP_DEPLOY != 'true' || env.BUILD_ONLY == 'true') && !(prMode && env.CD_TRACK == 'prod')) {
-                            goImageBuild(img)
-                            if (env.SKIP_DEPLOY != 'true') {
-                                goApiDocs(cfg)
-                            }
-                            // 部署阶段常换节点，工作区没有检出；把业务仓 compose 先 stash 给部署机
+                        if (imgPlan?.allExist) {
+                            env.CD_IMAGE_REUSED = 'true'
+                            echo "[image-reuse] 本次轨道(${env.CD_TRACK})所需镜像已全部存在，跳过 CI 验证、构建与 swagger，直接同步配置并进入部署"
+                            cdImageCheck.applyEnv(img, imgPlan)
                             stashComposeForDeploy(img)
+                        } else {
+                            goVerify(
+                                checkout: false,
+                                checkMigrations: checkMigrations && !flowTest,
+                                test: env.RUN_TEST != 'false',
+                                image: resolved.image,
+                                testCmd: resolved.testCmd,
+                                env: resolved.env,
+                                registryCredential: registryCredential
+                            )
+
+                            // 验证通过后，在同一个工作区打镜像（验过的 = 部署的）。
+                            // PR 模式的正式分支：要等合并后复验，镜像在「合并并复验」阶段打。
+                            if (needBuildOrDeploy) {
+                                goImageBuild(img, imgPlan)
+                                if (env.SKIP_DEPLOY != 'true') {
+                                    goApiDocs(cfg)
+                                }
+                                // 部署阶段常换节点，工作区没有检出；把业务仓 compose 先 stash 给部署机
+                                stashComposeForDeploy(img)
+                            }
                         }
 
                         if (env.SKIP_DEPLOY != 'true') {
@@ -274,8 +285,9 @@ build=${env.BUILD_NUMBER}
                         runHook(cfg, 'beforeTestDeploy')
                         imageDeploy(img, 'test')
                         runHook(cfg, 'afterTestDeploy')
+                        def reuseTag = env.CD_IMAGE_REUSED == 'true' ? '｜复用镜像' : ''
                         currentBuild.displayName = "#${env.BUILD_NUMBER} 自动测试部署 ${env.GIT_SHA}"
-                        currentBuild.description = "test 自动部署 ${env.CD_TEST_TARGET}｜作者 ${env.GIT_AUTHOR}：${env.GIT_SUBJECT}"
+                        currentBuild.description = "test 自动部署 ${env.CD_TEST_TARGET}${reuseTag}｜作者 ${env.GIT_AUTHOR}：${env.GIT_SUBJECT}"
                         cdNotify('testAuto', [credentialId: dingtalkCredential, project: projectName])
                     }
                 }
@@ -381,6 +393,10 @@ build=${env.BUILD_NUMBER}
                         imageDeploy(img, 'test')
                         runHook(cfg, 'afterTestDeploy')
                         env.CD_TEST_DEPLOYED = 'true'
+                        def link = bytebaseMigration.descLink()
+                        if (link) {
+                            currentBuild.description = "待审批正式 ${env.CD_PROD_TARGET}｜${link}"
+                        }
                         cdNotify('testDeployed', [credentialId: dingtalkCredential, project: projectName])
                     }
                 }
@@ -404,7 +420,8 @@ build=${env.BUILD_NUMBER}
                         if (!allowed) {
                             error('没有可批准正式发布的账号。请在任务权限里单独授予「正式环境发布」，测试环境发布权限不算。')
                         }
-                        def msg = "确认把 ${env.GIT_SHA}（${env.CD_BRANCH}）发布到正式环境 ${env.CD_PROD_TARGET}？\n测试服已自动部署并等待验收，这一步是唯一的人工卡点。\n代码作者：${displayOr(env.GIT_AUTHOR, '未知')}${mergerLine}\n说明：${env.GIT_SUBJECT}\n只有正式环境发布权限的人可点。点下去会记下这个人的名字。失败只回滚镜像，库表迁移不自动回退。不需要请 Abort。"
+                        def migNotice = bytebaseMigration.approvalNotice()
+                        def msg = "确认把 ${env.GIT_SHA}（${env.CD_BRANCH}）发布到正式环境 ${env.CD_PROD_TARGET}？\n测试服已自动部署并等待验收，这一步是唯一的人工卡点。\n${migNotice}\n代码作者：${displayOr(env.GIT_AUTHOR, '未知')}${mergerLine}\n说明：${env.GIT_SUBJECT}\n只有正式环境发布权限的人可点。点下去会记下这个人的名字。失败只回滚镜像，库表迁移不自动回退。不需要请 Abort。"
                         def approver = timeout(time: prodApprovalHours, unit: 'HOURS') {
                             input message: msg,
                                   ok: '发布正式服',
@@ -730,24 +747,33 @@ def mergePrAndVerify(Map args) {
         if ((env.GIT_FULL ?: '') != env.CD_MERGE_SHA) {
             error("复验检出异常：期望 ${env.CD_MERGE_SHA}，实际 ${env.GIT_FULL}")
         }
-        if (args.doVerify != false) {
-            echo "复验合并结果 sha=${env.GIT_SHA}（PR 验的是 ${(env.CD_PR_VERIFIED_SHA ?: '').take(7)}，二者不同属正常）"
-            goVerify(
-                checkout: false,
-                checkMigrations: false,
-                test: true,
-                image: args.image,
-                testCmd: args.testCmd,
-                env: args.envVars
-            )
-            currentBuild.description = "PR #${args.prNumber} 已合并 ${env.GIT_SHA}｜测发 ${displayOr(env.CD_TEST_APPROVER, '未知')}｜复验通过"
+        def mergePlan = cdImageCheck.plan(args.img)
+        if (mergePlan.allExist) {
+            env.CD_IMAGE_REUSED = 'true'
+            echo "[image-reuse] 合并提交 ${env.GIT_SHA} 所需镜像已全部存在，跳过复验、构建与 swagger，直接同步配置并进入部署"
+            cdImageCheck.applyEnv(args.img, mergePlan)
+            currentBuild.description = "PR #${args.prNumber} 已合并 ${env.GIT_SHA}｜测发 ${displayOr(env.CD_TEST_APPROVER, '未知')}｜复用镜像"
         } else {
-            echo '跳过合并后复验（verifyMergedResult=false）'
-        }
-        // 镜像用合并后的这份代码打：验过的 = 部署的
-        goImageBuild(args.img)
-        if (args.cfg) {
-            goApiDocs(args.cfg)
+            if (args.doVerify != false) {
+                echo "复验合并结果 sha=${env.GIT_SHA}（PR 验的是 ${(env.CD_PR_VERIFIED_SHA ?: '').take(7)}，二者不同属正常）"
+                goVerify(
+                    checkout: false,
+                    checkMigrations: false,
+                    test: true,
+                    image: args.image,
+                    testCmd: args.testCmd,
+                    env: args.envVars,
+                    registryCredential: firstText(args.cfg?.registryCredential, 'volcengine-registry')
+                )
+                currentBuild.description = "PR #${args.prNumber} 已合并 ${env.GIT_SHA}｜测发 ${displayOr(env.CD_TEST_APPROVER, '未知')}｜复验通过"
+            } else {
+                echo '跳过合并后复验（verifyMergedResult=false）'
+            }
+            // 镜像用合并后的这份代码打：验过的 = 部署的
+            goImageBuild(args.img, mergePlan)
+            if (args.cfg) {
+                goApiDocs(args.cfg)
+            }
         }
         stashComposeForDeploy(args.img)
     } else {

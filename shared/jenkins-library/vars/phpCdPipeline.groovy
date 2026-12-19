@@ -96,11 +96,22 @@ def call(Map cfg = [:]) {
                             echo 'BUILD_ONLY=true，只构建推镜像，不部署'
                         }
 
-                        dockerTest(image: resolved.image, testCmd: resolved.testCmd, env: resolved.env,
-                                   registryCredential: img.registryCredential)
+                        def needBuildOrDeploy = (env.SKIP_DEPLOY != 'true' || env.BUILD_ONLY == 'true')
+                        def imgPlan = needBuildOrDeploy ? cdImageCheck.plan(img) : null
 
-                        if (env.SKIP_DEPLOY != 'true' || env.BUILD_ONLY == 'true') {
-                            phpImageBuild(img)
+                        if (imgPlan?.allExist) {
+                            env.CD_IMAGE_REUSED = 'true'
+                            echo "[image-reuse] 本次轨道(${env.CD_TRACK})所需镜像已全部存在，跳过 dockerTest 与镜像构建，直接同步配置并进入部署"
+                            cdImageCheck.applyEnv(img, imgPlan)
+                        } else {
+                            // PHP CI/镜像构建共用：腾讯云 composer dist 预取脚本（worker 上 HTTP/2 常 567）
+                            writeFile file: '.ci/composer-prefetch-tencent.php', text: libraryResource('php-ci/composer-prefetch-tencent.php')
+                            dockerTest(image: resolved.image, testCmd: resolved.testCmd, env: resolved.env,
+                                       registryCredential: img.registryCredential)
+
+                            if (needBuildOrDeploy) {
+                                phpImageBuild(img, imgPlan)
+                            }
                         }
                         if (env.SKIP_DEPLOY != 'true') {
                             // 部署阶段常换节点：把 compose / 配置目录 / health.txt 先 stash 过去
@@ -109,7 +120,12 @@ def call(Map cfg = [:]) {
                             if (cd) {
                                 includes << "${cd}/*"
                             }
-                            bytebaseMigration.pack(img.project)
+                            if (!(img.migrationMode in ['laravel', 'none'])) {
+                                bytebaseMigration.pack(img.project)
+                            } else {
+                                env.CD_BB_ENABLED = 'false'
+                                echo "Migration mode=${img.migrationMode}: skip Bytebase pack"
+                            }
                             stash name: stashName, includes: includes.join(',')
                             echo "stashed deploy assets: ${includes.join(', ')}"
 
@@ -171,8 +187,11 @@ build=${env.BUILD_NUMBER}
                         unstash stashName
                         imageDeploy(img, 'test')
                         env.CD_TEST_DEPLOYED = 'true'
+                        def reuseTag = env.CD_IMAGE_REUSED == 'true' ? '｜复用镜像' : ''
                         currentBuild.displayName = "#${env.BUILD_NUMBER} 测试部署 ${env.GIT_SHA}"
-                        currentBuild.description = "测试 ${env.CD_TEST_TARGET}｜${img.envs.test.platform}｜作者 ${env.GIT_AUTHOR}：${env.GIT_SUBJECT}"
+                        def link = bytebaseMigration.descLink()
+                        def migLink = link ? "｜${link}" : ''
+                        currentBuild.description = "测试 ${env.CD_TEST_TARGET}｜${img.envs.test.platform}${reuseTag}｜作者 ${env.GIT_AUTHOR}：${env.GIT_SUBJECT}${migLink}"
                         if (notify) {
                             cdNotify('testAuto', [credentialId: dingtalkCredential, project: projectName])
                         }
@@ -197,7 +216,20 @@ build=${env.BUILD_NUMBER}
                         unstash stashName
                         imageDeploy(img, 'test')
                         env.CD_TEST_DEPLOYED = 'true'
+                        if (enableProd && img.migrationMode == 'laravel') {
+                            try {
+                                imageDeploy.preview(img, 'prod')
+                            } catch (Throwable t) {
+                                echo "WARN: 正式库预演失败：${t.message}"
+                                env.CD_MIGRATION_HAS_CHANGE = 'true'
+                                env.CD_MIGRATION_SUMMARY = '⚠️ 正式库预演失败（请核对控制台日志）'
+                            }
+                        }
                         currentBuild.displayName = "#${env.BUILD_NUMBER} 测试部署 ${env.GIT_SHA}"
+                        def link = bytebaseMigration.descLink()
+                        if (link) {
+                            currentBuild.description = "待审批正式 ${env.CD_PROD_TARGET}｜${link}"
+                        }
                         if (notify) {
                             cdNotify('testDeployed', [credentialId: dingtalkCredential, project: projectName])
                         }
@@ -219,8 +251,10 @@ build=${env.BUILD_NUMBER}
                         if (!allowed) {
                             error('没有可批准正式发布的账号。请在任务权限里授予「正式环境发布」。')
                         }
+                        def migNotice = bytebaseMigration.approvalNotice()
                         def msg = """确认把 ${env.GIT_SHA}（${env.CD_BRANCH}）发布到正式环境 ${env.CD_PROD_TARGET}？
 测试服已部署并等待验收，这一步是唯一的人工卡点。
+${migNotice}
 镜像：${env.CD_PROD_IMAGE}（${img.envs.prod.platform}）
 作者：${displayOr(env.GIT_AUTHOR, '未知')}
 说明：${env.GIT_SUBJECT}

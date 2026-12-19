@@ -1,11 +1,6 @@
 155 共享库 mirror 的只读快照。执行来源是线上 mirror，不是本目录。
 来源：155 容器内 /var/jenkins_home/jenkins-library-mirror（宿主 /data/volumes/jenkins/jenkins-library-mirror），分支 master
-快照时间：2026-12-16
-快照提交：035025c fix(bytebase): quote 'laravel' string literal in Groovy
-上一份快照：2881103（2026-12-10）
-回退标签：pre-laravel-mode-20261215
-
-2026-12-16 核对与同步：
-- 本地文件与 155 mirror `master` `035025c` 的 `git ls-files` 内容哈希一致（71 个文件；不含 `.git`、AppleDouble `._*` 和 `resources/*.bak-*`）。
-- 相对 `2881103` 已包含：`3c1cd7a` 多镜像 `build.extraImages`、`1f74589` vega-server Bytebase floor、`147bfc5` 纯 Laravel PHP 迁移自动分流、`035025c` Groovy 字符串引号修复。
-- 155 上仍被任务引用的其它版本：`v6` = `9e01235`（`weather-api`）、`v7` = `08488e5`（`martechmng-be`）、`bytebase-v5` = `f757208`（`vega-server`；与 master 的 Laravel 分流及引号修复对应，不含 master 上其余 CD 模板）。
+快照时间：2026-12-19
+快照提交：c1dc1a5 fix(cd): treat Volcengine artifact-not-found as missing image
+完整 SHA：c1dc1a5c7bb39c76f7c4a4037ece9b4855f53c78
+回退标签（mirror）：pre-stage1-skip-ci-20261219T031459Z → c3ec7d2

@@ -37,30 +37,69 @@ def call(String app, String track) {
     if (env.CD_BB_ENABLED != 'true' || !(track in ['test', 'prod'])) {
         return false
     }
+    def tmpResult = [status: 0, preview: '', summary: '']
     int status = dir(pwd(tmp: true)) {
         unstash 'bytebase-migrations'
         writeFile file: '.bytebase-migrate.py', text: libraryResource('bytebase-migrate.py')
         writeFile file: '.bytebase-cutover.json', text: libraryResource('bytebase-cutover.json')
-        timeout(time: 16, unit: 'MINUTES') {
+        sh 'rm -f .bytebase-preview.txt .bytebase-summary.json'
+        int st = timeout(time: 16, unit: 'MINUTES') {
             withEnv(["BB_APP=${app}", "BB_TRACK=${track}"]) {
                 withCredentials([usernamePassword(credentialsId: 'bytebase-jenkins-migrations', usernameVariable: 'BB_USER', passwordVariable: 'BB_KEY')]) {
                     sh(returnStatus: true, script: '''
                         set +x
-                        docker run --rm -e BB_USER -e BB_KEY -v "$PWD:/work:ro" -w /work python:3.10-slim \
+                        docker run --rm -e BB_USER -e BB_KEY -v "$PWD:/work" -w /work python:3.10-slim \
                             python3 .bytebase-migrate.py run "$BB_APP" "$BB_TRACK"
                     ''')
                 }
             }
         }
+        if (fileExists('.bytebase-preview.txt')) {
+            tmpResult.preview = readFile('.bytebase-preview.txt')
+        }
+        if (fileExists('.bytebase-summary.json')) {
+            tmpResult.summary = readFile('.bytebase-summary.json')
+        }
+        return st
+    }
+    if (track == 'test' && tmpResult.preview) {
+        writeFile file: 'migration-preview.txt', text: tmpResult.preview
+        archiveArtifacts artifacts: 'migration-preview.txt', allowEmptyArchive: true
+        env.CD_MIGRATION_URL = "${env.BUILD_URL}artifact/migration-preview.txt"
+        env.CD_MIGRATION_HAS_CHANGE = 'true'
+        try {
+            def meta = readJSON text: tmpResult.summary
+            def names = (meta.files ?: []) as List
+            env.CD_MIGRATION_SUMMARY = "Bytebase SQL 变更（${names.size()} 个）：${names.take(3).join(', ')}${names.size() > 3 ? ' 等' : ''}"
+            if (meta.planUrl) {
+                env.CD_BYTEBASE_PLAN_URL = meta.planUrl.toString()
+            }
+        } catch (Throwable ignored) {
+            env.CD_MIGRATION_SUMMARY = 'Bytebase SQL 变更（请点链接核对）'
+        }
     }
     if (status == 78) {
         return false
-    }
-    if (status == 79) {
-        return 'laravel'
     }
     if (status != 0) {
         error("Bytebase migration check failed for ${app}/${track} (exit ${status})")
     }
     return true
+}
+
+String approvalNotice() {
+    def notice = (env.CD_MIGRATION_HAS_CHANGE == 'true')
+        ? "⚠️ 数据库变更：${env.CD_MIGRATION_SUMMARY}\n查看 SQL 预演与测试服结果：${env.CD_MIGRATION_URL ?: env.BUILD_URL + 'console'}"
+        : "数据库变更：${env.CD_MIGRATION_SUMMARY ?: '无'}"
+    if (env.CD_BYTEBASE_PLAN_URL) {
+        notice += "\nBytebase Plan：${env.CD_BYTEBASE_PLAN_URL}"
+    }
+    return notice
+}
+
+String descLink() {
+    if (!env.CD_MIGRATION_URL) {
+        return ''
+    }
+    return "<a href=\"${env.CD_MIGRATION_URL}\" target=\"_blank\">查看库表变更(${env.CD_MIGRATION_HAS_CHANGE == 'true' ? '有变更' : '无'})</a>"
 }

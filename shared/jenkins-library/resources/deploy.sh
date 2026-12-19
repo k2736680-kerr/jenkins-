@@ -105,6 +105,104 @@ ${OPTIONAL_MISSING}
 EOF
 fi
 
+# 预检 .env / config.yaml 里的外部 *_ENDPOINT 连通性，拦截云 VPC 内网域名（如 *.ivolces.com）带病上线
+check_endpoints_in_file() {
+  local f="$1" key val url host rc=0
+  [ -f "$f" ] || return 0
+  command -v curl >/dev/null 2>&1 || return 0
+  local is_yaml=0
+  case "$f" in *.yaml|*.yml) is_yaml=1 ;; esac
+
+  while IFS='|' read -r key val; do
+    [ -n "$key" ] || continue
+    [ -n "$val" ] || continue
+    case "$val" in
+      true|false|TRUE|FALSE|null|~|*'${'*|*'__'*) continue ;;
+    esac
+    url=""
+    case "$val" in
+      http://*|https://*|HTTP://*|HTTPS://*) url="$val" ;;
+      *.*)
+        if printf '%s' "$val" | grep -qE '^[A-Za-z0-9.-]+(:[0-9]+)?$'; then
+          url="https://${val}"
+        fi
+        ;;
+    esac
+    [ -n "$url" ] || continue
+    host="${url#*://}"
+    host="${host%%/*}"
+    host="${host##*@}"
+    host="${host%%:*}"
+    case "$host" in
+      ''|localhost|127.0.0.1|0.0.0.0|host.docker.internal) continue ;;
+      *.*) ;;
+      *) continue ;;
+    esac
+
+    rc=0
+    curl -sS --connect-timeout 4 --max-time 6 -o /dev/null "$url" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      case "$host" in
+        *.ivolces.com|*-internal.aliyuncs.com|*-vpc.aliyuncs.com|100.64.*)
+          die "DEPLOY_FAILED: ${f} 中 ${key}=${val} 为不可达的云内网 Endpoint（请改用公网域名，如去掉 ivolces / -internal）"
+          ;;
+        *)
+          die "DEPLOY_FAILED: ${f} 中 ${key}=${val} 无法连通（curl exit=${rc}，请检查域名或网络）"
+          ;;
+      esac
+    fi
+  done <<EOF
+$(awk -v is_yaml="$is_yaml" '
+function trim(s) { gsub(/^[ \t\r]+|[ \t\r]+$/, "", s); return s }
+function unquote(s,   q, idx) {
+  s = trim(s)
+  q = substr(s, 1, 1)
+  if (q == "\"" || q == "\x27") {
+    s = substr(s, 2)
+    idx = index(s, q)
+    if (idx > 0) return trim(substr(s, 1, idx - 1))
+    return trim(s)
+  }
+  sub(/[ \t]+#.*$/, "", s)
+  return trim(s)
+}
+/^[ \t]*#/ || /^[ \t]*$/ { next }
+{
+  line = $0
+  sub(/\r$/, "", line)
+  if (is_yaml == 1) {
+    if (match(line, /^[ \t]*([A-Za-z0-9_]*_)?[Ee][Nn][Dd][Pp][Oo][Ii][Nn][Tt][ \t]*:[ \t]*(.*)$/)) {
+      pos = index(line, ":")
+      k = trim(substr(line, 1, pos - 1))
+      v = unquote(substr(line, pos + 1))
+    } else {
+      next
+    }
+  } else {
+    sub(/^[ \t]*export[ \t]+/, "", line)
+    pos = index(line, "=")
+    if (pos <= 1) next
+    k = trim(substr(line, 1, pos - 1))
+    v = unquote(substr(line, pos + 1))
+    if (k !~ /^[A-Za-z0-9_]+$/) next
+  }
+  kl = tolower(k)
+  if (kl != "endpoint" && kl !~ /_endpoint$/) next
+  if (kl ~ /_use_path_style_endpoint$/ || kl ~ /^otel_/ || kl ~ /_(private|internal)_endpoint$/) next
+  if (v != "") print k "|" v
+}
+' "$f")
+EOF
+}
+
+_checked_ep_files=" "
+for _ep_f in "${ENV_FILE}" ${REQUIRE_FILES:-}; do
+  [ -f "${_ep_f}" ] || continue
+  case "${_checked_ep_files}" in *" ${_ep_f} "*) continue ;; esac
+  _checked_ep_files="${_checked_ep_files}${_ep_f} "
+  check_endpoints_in_file "${_ep_f}"
+done
+
 # --- 2) 额外文件 ---
 if [ -s "${HERE}/files.txt" ]; then
   while IFS='|' read -r name dst mode; do

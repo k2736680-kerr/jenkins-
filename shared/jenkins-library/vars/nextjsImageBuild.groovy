@@ -4,21 +4,24 @@
 // 用业务仓根 Dockerfile（多阶段，ARG NODE_IMAGE / NODE_RUNTIME_IMAGE），buildx --pull。
 // 不做 Go 那种二进制对比。FORCE_BUILD=true 时强制重打。
 
-def call(Map img) {
-    def sha = (env.GIT_SHA ?: '').toString().trim()
-    if (!sha) {
-        error('GIT_SHA 为空，无法给镜像打 tag')
+def call(Map img, Map plan = null) {
+    if (plan == null) {
+        plan = cdImageCheck.plan(img)
     }
-    def shortSha = sha.length() > 7 ? sha.substring(0, 7) : sha
     def test = img.envs.test
     def prod = img.envs.prod
-    def mode = (img.buildPlatforms ?: 'auto').toString()
+    def buildProdArch = plan.buildProdArch
+    def testImage = plan.testImage
+    def prodImage = plan.prodImage
+    def sameRepo = plan.sameRepo
 
-    def testImage = "${test.imageRepo}:${shortSha}-${test.arch}".toString()
-    def prodImage = "${prod.imageRepo}:${shortSha}-${prod.arch}".toString()
+    if (plan.allExist) {
+        echo "skip build（本次轨道所需镜像已全部存在）: test=${testImage}" + (buildProdArch && prodImage != testImage ? " prod=${prodImage}" : '')
+        cdImageCheck.applyEnv(img, plan)
+        return
+    }
 
-    def sameRepo = test.imageRepo == prod.imageRepo
-    if (imageExists(test, testImage)) {
+    if (plan.testExists) {
         echo "skip build（已存在）: ${testImage}"
     } else {
         buildOne(test, testImage)
@@ -26,12 +29,11 @@ def call(Map img) {
 
     // 测试轨道只打测试架构；正式架构留给正式分支（审批前）再打。
     // Next.js 在 x86 worker 上 qemu 打 arm64 时，prisma generate 可能失败且很慢。
-    def buildProdArch = (env.CD_TRACK == 'prod' || env.BUILD_ONLY == 'true' || mode == 'both')
     if (test.arch != prod.arch) {
         if (sameRepo) {
             if (!buildProdArch) {
                 echo "skip build（测试轨道暂不打正式架构 ${prod.arch}）: ${prodImage}"
-            } else if (imageExists(prod, prodImage)) {
+            } else if (plan.prodExists) {
                 echo "skip build（已存在）: ${prodImage}"
             } else {
                 buildOne(prod, prodImage)
@@ -40,19 +42,19 @@ def call(Map img) {
             error("测试与正式仓库不同（${test.imageRepo} / ${prod.imageRepo}），暂不支持")
         }
     } else if (!sameRepo) {
-        if (buildProdArch) {
-            retagPush(prod, testImage, prodImage)
-        } else {
+        if (!buildProdArch) {
             echo "skip retag（测试轨道）: ${prodImage}"
+        } else if (plan.prodExists) {
+            echo "skip retag（已存在）: ${prodImage}"
+        } else {
+            retagPush(prod, testImage, prodImage)
         }
-    } else {
-        prodImage = testImage
     }
 
-    if (mode == 'both' && test.arch == prod.arch) {
-        def other = test.arch == 'amd64' ? 'arm64' : 'amd64'
-        def otherImage = "${test.imageRepo}:${shortSha}-${other}".toString()
-        if (imageExists(test, otherImage)) {
+    if (plan.needOther) {
+        def other = plan.otherArch
+        def otherImage = plan.otherImage
+        if (plan.otherExists) {
             echo "skip build（已存在）: ${otherImage}"
         } else {
             def e = new LinkedHashMap(test)
@@ -62,38 +64,12 @@ def call(Map img) {
         }
     }
 
-    env.CD_TEST_IMAGE = testImage
-    env.CD_IMAGE = testImage
-    env.CD_PROD_IMAGE = prodImage
-    if (img.envs.backup) {
-        if (img.envs.backup.arch != prod.arch) {
-            error("备用环境架构 ${img.envs.backup.arch} 与正式 ${prod.arch} 不一致，备用服复用正式镜像，必须同架构")
-        }
-        env.CD_BACKUP_IMAGE = prodImage
-    }
-    echo "镜像 test=${env.CD_TEST_IMAGE} prod=${env.CD_PROD_IMAGE}"
+    cdImageCheck.applyEnv(img, plan)
 }
 
-/** 仓库里是否已有这个镜像标签（私有仓先登录）。FORCE_BUILD=true 时当作不存在。 */
+/** 仓库里是否已有这个镜像标签（委托 cdImageCheck，明确 404 才返回 false）。 */
 def imageExists(Map e, String image) {
-    if (env.CD_FORCE_BUILD == 'true') {
-        echo "FORCE_BUILD=true，忽略仓库里已有的 ${image}"
-        return false
-    }
-    def exists = false
-    withCredentials([usernamePassword(credentialsId: e.registryCredential, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {
-        withEnv(["REG_HOST=${e.registryHost}", "IMG=${image}"]) {
-            def rc = sh(returnStatus: true, script: '''
-                set +x
-                export DOCKER_CONFIG="$(mktemp -d)"
-                trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-                printf '%s' "$REGISTRY_PASSWORD" | docker login "$REG_HOST" --username "$REGISTRY_USER" --password-stdin >/dev/null 2>&1 || true
-                docker manifest inspect "$IMG" >/dev/null 2>&1
-            ''')
-            exists = (rc == 0)
-        }
-    }
-    return exists
+    return cdImageCheck.exists(e, image)
 }
 
 def buildOne(Map e, String image) {
@@ -181,8 +157,16 @@ def retagPush(Map e, String from, String to) {
             sh '''
                 set -euo pipefail
                 export DOCKER_CONFIG="$(mktemp -d)"
-                trap 'docker logout "$REGISTRY_HOST" >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+                trap 'docker logout "$REGISTRY_HOST" >/dev/null 2>&1 || true; if [ -n "${FROM_HOST:-}" ] && [ "$FROM_HOST" != "$REGISTRY_HOST" ]; then docker logout "$FROM_HOST" >/dev/null 2>&1 || true; fi; rm -rf "$DOCKER_CONFIG"' EXIT
+                FROM_HOST="${FROM_IMAGE%%/*}"
+                if [ "$FROM_HOST" != "$REGISTRY_HOST" ]; then
+                  printf '%s' "$REGISTRY_PASSWORD" | docker login "$FROM_HOST" --username "$REGISTRY_USER" --password-stdin >/dev/null
+                fi
                 printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" --username "$REGISTRY_USER" --password-stdin >/dev/null
+                if ! docker image inspect "$FROM_IMAGE" >/dev/null 2>&1; then
+                  echo "local missing ${FROM_IMAGE}, pulling before retag"
+                  docker pull "$FROM_IMAGE"
+                fi
                 docker tag "$FROM_IMAGE" "$TO_IMAGE"
                 docker push "$TO_IMAGE"
             '''
