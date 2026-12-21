@@ -48,7 +48,7 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 - Dockerfile、compose 在业务仓，跟代码走。
 - 迁表策略：PHP 项目由共享库 `phpImageSettings.groovy` 按 `migrationMode` 控制（`laravelProjects = ['vega-server', 'pollux', 'phact', 'deneb', 'fusionhub', 'proxima', 'spica', 'crp-server']` 默认 `'laravel'` 在切容器前自动执行 `php artisan migrate --force`；其余默认 `'bytebase'`，可在 `Jenkinsfile` 传 `migrationMode` 覆盖）。Go/Python/Next 默认不迁表或走 Bytebase（有 `bytebase/` 目录时）。
 - 内网直连外网，**不装、不配任何代理**。
-- 正式机：`10.0.10.5`、`10.0.10.6`；martech 正式 Tailscale `100.105.26.78`（CD 用 `deployLabel: build`，worker 可登 8722）。
+- 正式机：`10.0.10.5`、`10.0.10.6`；martech 正式 Tailscale `100.105.26.78`（CD 用 `deployLabel: build`，worker 可登 8722）。`crp-server` 正式在 `ECS-01`（Tailscale `100.117.56.110`，容器栈 `crp-server-{app,worker,scheduler,redis}` 监听 `8186`，宿主机 Nginx 终止 `https://p.moyoung.com` 后反代；2026-12-21 切流，宿主机 PHP-FPM 保留作回滚）。
 - 配置文件：测服项目用户可改；正式服仅项目管理员。
 
 ## AI 红线
