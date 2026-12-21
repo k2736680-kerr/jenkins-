@@ -69,6 +69,16 @@ def call(Map cfg = [:]) {
                             error(resolvedTrack.fatal)
                         }
                         def useBranch = resolvedTrack.branch
+                        if (enableProd && resolvedTrack.track == 'prod' && params['BUILD_ONLY']?.toString() != 'true' && params['BACKUP_ONLY']?.toString() != 'true') {
+                            env.CD_TRACK = 'prod'
+                            env.CD_BRANCH = useBranch
+                            env.CD_PROD_TARGET = img.envs.prod.target
+                            prodApprovalGate.validateReleaseNote(
+                                project: projectName,
+                                target : img.envs.prod.target,
+                                branch : useBranch,
+                            )
+                        }
                         goCheckout(repo: repo, credentialsId: credentialsId, branch: useBranch)
 
                         def branchName = (env.GIT_BRANCH_NAME ?: useBranch).toString().trim()
@@ -256,23 +266,21 @@ build=${env.BUILD_NUMBER}
                 agent none
                 steps {
                     script {
-                        def allowed = permittedProdReleasers()
-                        if (!allowed) {
-                            error('没有可批准正式发布的账号。请在任务权限里授予「正式环境发布」。')
-                        }
                         def migNotice = bytebaseMigration.approvalNotice()
-                        def msg = """确认把 ${env.GIT_SHA}（${env.CD_BRANCH}）发布到正式环境 ${env.CD_PROD_TARGET}？
-测试服已部署并等待验收，这一步是唯一的人工卡点。
-${migNotice}
-镜像：${env.CD_PROD_IMAGE}（${img.envs.prod.platform}）
-作者：${displayOr(env.GIT_AUTHOR, '未知')}
-说明：${env.GIT_SUBJECT}
-失败只回滚镜像，库表迁移不自动回退。"""
-                        def approver = timeout(time: approvalHours, unit: 'HOURS') {
-                            input message: msg, ok: '发布正式服', submitter: allowed, submitterParameter: 'PROD_APPROVER'
-                        }
-                        env.CD_PROD_APPROVER = displayOr(approver, '未知')
+                        def extraNotice = migNotice ?: ''
+                        def approved = prodApprovalGate.require(
+                            project     : projectName,
+                            target      : env.CD_PROD_TARGET,
+                            branch      : env.CD_BRANCH,
+                            version     : env.GIT_SHA,
+                            image       : "${env.CD_PROD_IMAGE ?: ''}（${img.envs.prod.platform}）",
+                            ok          : '发布正式服',
+                            timeoutHours: approvalHours,
+                            extraNotice : extraNotice,
+                        )
+                        def noteShort = prodApprovalGate.noteSummary(80)
                         currentBuild.displayName = "#${env.BUILD_NUMBER} ${env.CD_PROD_APPROVER} 正式发布 ${env.GIT_SHA}"
+                        currentBuild.description = "待部署正式 ${env.CD_PROD_TARGET}｜批准 ${env.CD_PROD_APPROVER}｜发布说明：${noteShort}"
                     }
                 }
             }
@@ -288,13 +296,14 @@ ${migNotice}
                 options { timeout(time: deployTimeoutMin, unit: 'MINUTES') }
                 steps {
                     script {
+                        prodApprovalGate.assertApproved(deployStage: '部署正式服', project: projectName)
                         env.CD_DEPLOY_TARGET = env.CD_PROD_TARGET
                         env.CD_ENV_LABEL = '正式'
                         unstash stashName
                         imageDeploy(img, 'prod')
                         env.CD_PROD_DEPLOYED = 'true'
                         currentBuild.displayName = "#${env.BUILD_NUMBER} 正式部署 ${env.GIT_SHA}"
-                        currentBuild.description = "正式 ${env.CD_PROD_TARGET}｜${img.envs.prod.platform}｜批准 ${displayOr(env.CD_PROD_APPROVER, '未知')}｜作者 ${displayOr(env.GIT_AUTHOR, '未知')}：${env.GIT_SUBJECT}"
+                        currentBuild.description = "正式 ${env.CD_PROD_TARGET}｜${img.envs.prod.platform}｜批准 ${displayOr(env.CD_PROD_APPROVER, '未知')}｜发布说明：${prodApprovalGate.noteSummary(80)}｜作者 ${displayOr(env.GIT_AUTHOR, '未知')}"
                     }
                 }
             }
@@ -330,8 +339,9 @@ ${migNotice}
                     if (env.SKIP_DEPLOY == 'true') {
                         echo "phpCd SUCCESS 仅构建 project=${projectName} sha=${env.GIT_SHA}"
                     } else if (env.CD_PROD_DEPLOYED == 'true') {
-                        if (notify) {
-                            node("${deployLabel}") {
+                        node("${deployLabel}") {
+                            prodApprovalGate.recordResult('SUCCESS', [project: projectName, archive: true])
+                            if (notify) {
                                 cdNotify('prodDeployed', [credentialId: dingtalkCredential, project: projectName])
                             }
                         }
@@ -341,8 +351,9 @@ ${migNotice}
             failure {
                 script {
                     echo "phpCd FAILED project=${projectName} sha=${env.GIT_SHA} track=${env.CD_TRACK}"
-                    if (notify) {
-                        node("${deployLabel}") {
+                    node("${deployLabel}") {
+                        prodApprovalGate.recordResult('FAILURE', [project: projectName, archive: true])
+                        if (notify) {
                             cdNotify('failure', [credentialId: dingtalkCredential, project: projectName])
                         }
                     }
@@ -350,9 +361,12 @@ ${migNotice}
             }
             aborted {
                 script {
-                    if (notify && env.SKIP_DEPLOY != 'true') {
+                    if (env.SKIP_DEPLOY != 'true') {
                         node("${deployLabel}") {
-                            cdNotify('aborted', [credentialId: dingtalkCredential, project: projectName])
+                            prodApprovalGate.recordResult('ABORTED', [project: projectName, archive: true])
+                            if (notify) {
+                                cdNotify('aborted', [credentialId: dingtalkCredential, project: projectName])
+                            }
                         }
                     }
                 }
@@ -371,34 +385,13 @@ def permittedReleasers() {
 }
 
 def permittedProdReleasers() {
-    def text = (env.PROD_RELEASERS ?: 'admin').toString().trim()
-    def ids = text ? text.split(',').collect { it?.trim() }.findAll { it && it != 'null' } : []
-    ids = ids + prodRoleUsers()
-    if (!ids.contains('admin')) {
-        ids = ['admin'] + ids
-    }
-    return ids.unique().join(',')
+    return prodApprovalGate.approvers()
 }
 
 /** 角色里有「发布正式服」权限、且范围包含本任务的用户，也允许点发布。 */
 @NonCPS
 def prodRoleUsers() {
-    def out = []
-    try {
-        def s = jenkins.model.Jenkins.get().authorizationStrategy
-        def m = s.getRoleMap(com.synopsys.arc.jenkins.plugins.rolestrategy.RoleType.Project)
-        def job = (env.JOB_NAME ?: '').toString()
-        m.getRoles().each { r ->
-            if (r.permissions.any { it.id == 'hudson.model.Item.ProdRelease' } && r.pattern.matcher(job).matches()) {
-                m.getSidsForRole(r.name).each { sid ->
-                    def v = sid?.toString()
-                    if (v && v != 'authenticated' && v != 'anonymous') { out << v }
-                }
-            }
-        }
-    } catch (Throwable ignored) {
-    }
-    return out
+    return prodApprovalGate.prodRoleUsers()
 }
 
 def displayOr(Object raw, String fallback = '') {

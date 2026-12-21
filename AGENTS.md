@@ -20,7 +20,7 @@
 | 启动脚本 | 155 `/data/stacks/jenkins/deploy/init.groovy.d/`；本仓 `shared/jenkins-init/` 是副本（`security.groovy` 含密码，不进本仓） |
 | 插件 martech-ops-report | 源码维护在 `Ad-Quanta/jenkins-platform`（本仓 `shared/jenkins-ops-report/` 为快照），由 `jenkins-platform` 流水线编译并更新到 155 `plugins/martech-ops-report.jpi` |
 
-任务共 24 个业务/平台任务 + 4 个 Flutter App 任务 + 2 个 SCM SDK 任务（2026-12-19 线上只读核对）：`ad-products/` 下 activity-core、adoptrack-auth、alnair、martechmng-be、martechmng-fe、membership-core（`altair` 当前为空文件夹）；`ai-products/python-insight`；`app-products/` 下 flutter-ci、auro-talk/{android,ios}、stepfit/{android,ios}（`@feat/flutter-cd`）、mediation-sdk/{android,ios}（SCM）；`biz-products/` 下 alphecca-grpc、crp-server、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api、`sirius/` 下 sirius-grpc、sirius-proxy、`spica/` 下 spica、spica-go、`vega/` 下 vega-api、vega-server；`middleware/` 下 jenkins-platform、seaweedfs。以上 `@master` 任务共用 `jenkins-library@master`（`1674d2b`），Flutter 任务共用 `feat/flutter-cd`（`4e9e2cb`）。
+任务共 24 个业务/平台任务 + 4 个 Flutter App 任务 + 2 个 SCM SDK 任务（2026-12-19 线上只读核对）：`ad-products/` 下 activity-core、adoptrack-auth、alnair、martechmng-be、martechmng-fe、membership-core（`altair` 当前为空文件夹）；`ai-products/python-insight`；`app-products/` 下 flutter-ci、auro-talk/{android,ios}、stepfit/{android,ios}（`@feat/flutter-cd`）、mediation-sdk/{android,ios}（SCM）；`biz-products/` 下 alphecca-grpc、crp-server、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api、`sirius/` 下 sirius-grpc、sirius-proxy、`spica/` 下 spica、spica-go、`vega/` 下 vega-api、vega-server；`middleware/` 下 jenkins-platform、seaweedfs。以上 `@master` 任务共用 `jenkins-library@master`（`7627a9f`），Flutter 任务共用 `feat/flutter-cd`（`4e9e2cb`）。
 
 **改文件夹名或移动任务后**，要同步：角色范围（Role Strategy）、`martech-github-hook.groovy` 里的任务路径、文档。
 
