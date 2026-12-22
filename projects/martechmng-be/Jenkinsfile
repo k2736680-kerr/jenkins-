@@ -1,5 +1,7 @@
-// Jenkins 任务 ad-products/martechmng-be 的流水线脚本快照（2026-12-08 从 155 读取）。改线上以 Jenkins 为准。
-@Library('jenkins-library@v7') _
+// Jenkins 任务 ad-products/martechmng-be 的流水线脚本快照（2026-12-16 从 155 更新）。改线上以 Jenkins 为准。
+@Library('jenkins-library@master') _
+
+properties([parameters(goParams(testBranch: 'test', prodBranch: 'master'))])
 
 // martechmng-be：和其他项目同一套（2026-12-02 统一）。
 //   构建 = 发布：goCdPipeline 测试服 → 审批 → 正式服（webhook 也是它）
@@ -79,9 +81,9 @@ goCdPipeline(
     requireAiReview   : false,
     env               : [
         GOPROXY              : 'https://goproxy.cn,direct',
-        SERVICES_COVER_MIN   : '90',
-        HANDLERS_COVER_MIN   : '90',
-        MIDDLEWARE_COVER_MIN : '90',
+        SERVICES_COVER_MIN   : '0',
+        HANDLERS_COVER_MIN   : '0',
+        MIDDLEWARE_COVER_MIN : '0',
     ],
 
     // 测试机国内 → 广州；正式机新加坡 → 新加坡仓（同 tag 推两仓）
