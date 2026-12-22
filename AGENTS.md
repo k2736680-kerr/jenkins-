@@ -16,7 +16,7 @@
 | 东西 | 位置 |
 |---|---|
 | Jenkins | [http://10.0.30.155:39322/](http://10.0.30.155:39322/)，文件夹 `ad-products`、`ai-products`、`app-products`、`biz-products`（下有子文件夹 `sirius`、`spica`、`vega`）、`middleware` |
-| 共享库 | 155 容器内 `/var/jenkins_home/jenkins-library-mirror`，分支 `master`（2026-12-22 已合入统一重构 `feat/platform-unify`，合并提交 `849746c`，当前 `864f3e6`；回退标签 `pre-platform-unify-20261222T053634Z`）；本仓 `shared/jenkins-library/` 是快照，`_SNAPSHOT.txt` 写了提交号。**更新共享库**：改 `jenkins-library` 仓（GitHub `Ad-Quanta/jenkins-library`）→ 跑 `test/run.sh` → 推 GitHub → 再推 mirror：mirror 的 master 是检出状态，不能直接推，先推到旁支再在 mirror 里 `git merge --ff-only`；推前若报 `unable to create temporary object directory`，是 `.git` 属主被容器改成 uid 1000，先 `sudo chown -R hadoop:hadoop .git`，合并后改回 `1000:1000` |
+| 共享库 | 155 容器内 `/var/jenkins_home/jenkins-library-mirror`，分支 `master`（当前 `864f3e6`；回退标签 `pre-platform-unify-20261222T053634Z`）；本仓 `shared/jenkins-library/` 是快照，`_SNAPSHOT.txt` 写了提交号。**更新共享库**：改 `jenkins-library` 仓（GitHub `Ad-Quanta/jenkins-library`）→ 跑 `test/run.sh` → 推 GitHub → 再推 mirror：mirror 的 master 是检出状态，不能直接推，先推到旁支再在 mirror 里 `git merge --ff-only`；推前若报 `unable to create temporary object directory`，是 `.git` 属主被容器改成 uid 1000，先 `sudo chown -R hadoop:hadoop .git`，合并后改回 `1000:1000` |
 | 启动脚本 | 155 `/data/stacks/jenkins/deploy/init.groovy.d/`；本仓 `shared/jenkins-init/` 是副本（`security.groovy` 含密码，不进本仓） |
 | Windows 打包 Jenkins | `10.0.10.204:8082`、`10.0.10.205:8082`（固件打包，独立实例）；钉钉登录 + 本地账号，脚本见 `shared/jenkins-init/win-*.groovy`，说明见 `shared/docs/访问凭据与登录方式.md` 2.5 |
 | 插件 martech-ops-report | 源码维护在 `Ad-Quanta/jenkins-platform`（本仓 `shared/jenkins-ops-report/` 为快照），由 `jenkins-platform` 流水线编译并更新到 155 `plugins/martech-ops-report.jpi` |
