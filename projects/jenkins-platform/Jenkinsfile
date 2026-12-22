@@ -29,6 +29,14 @@ node('build') {
     env.CD_TRACK = envChoice
     env.CD_BRANCH = reqBranch
     env.CD_ENV_LABEL = (envChoice == 'prod') ? '正式' : '测试'
+    env.CD_PROD_TARGET = "${TARGET_USER}@${TARGET_HOST} (Jenkins 155)"
+    if (envChoice == 'prod') {
+        prodApprovalGate.validateReleaseNote(
+            project: PROJECT_NAME,
+            target : env.CD_PROD_TARGET,
+            branch : reqBranch,
+        )
+    }
     opsAction.record(
         [
             project: PROJECT_NAME,
@@ -125,17 +133,20 @@ node('build') {
 
             if (envChoice == 'prod') {
                 stage('审批正式服') {
-                    def allowed = opsAction.prodApprovers()
-                    def approver = timeout(time: 8, unit: 'HOURS') {
-                        input message: "确认将 ${imageTag} 更新到 155 Jenkins（将自动备份后异步重启容器）？",
-                              ok: '发布正式服',
-                              submitter: allowed,
-                              submitterParameter: 'PROD_APPROVER'
-                    }
-                    env.CD_PROD_APPROVER = approver ?: ''
+                    prodApprovalGate.require(
+                        project     : PROJECT_NAME,
+                        target      : env.CD_PROD_TARGET,
+                        branch      : reqBranch,
+                        version     : sha7,
+                        image       : imageTag,
+                        ok          : '发布正式服',
+                        timeoutHours: 8,
+                        extraNotice : '将自动备份后异步重启 155 Jenkins 容器；拒绝或取消不会更新。',
+                    )
                 }
 
                 stage('更新 155 Jenkins') {
+                    prodApprovalGate.assertApproved(deployStage: '更新 155 Jenkins', project: PROJECT_NAME)
                     withCredentials([
                         sshUserPrivateKey(credentialsId: DEPLOY_CRED, keyFileVariable: 'SSH_KEY'),
                         usernamePassword(credentialsId: REGISTRY_CRED, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD'),
@@ -160,6 +171,7 @@ EOF
                         }
                     }
                 }
+                prodApprovalGate.recordResult('SUCCESS', [project: PROJECT_NAME, archive: true])
                 cdNotify('prodDeployed', [credentialId: DINGTALK_CRED, project: PROJECT_NAME])
             } else {
                 echo "测试环境已完成插件编译与镜像验证：${imageTag}（未配置独立测试服，不重启线上 155）"
@@ -178,9 +190,11 @@ EOF
                 ])
             }
         } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+            try { prodApprovalGate.recordResult('ABORTED', [project: PROJECT_NAME, archive: true]) } catch (Throwable ignored) {}
             try { cdNotify('aborted', [credentialId: DINGTALK_CRED, project: PROJECT_NAME]) } catch (Throwable ignored) {}
             throw e
         } catch (Throwable t) {
+            try { prodApprovalGate.recordResult('FAILURE', [project: PROJECT_NAME, archive: true]) } catch (Throwable ignored) {}
             try { cdNotify('failure', [credentialId: DINGTALK_CRED, project: PROJECT_NAME]) } catch (Throwable ignored) {}
             throw t
         }

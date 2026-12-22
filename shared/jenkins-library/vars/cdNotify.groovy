@@ -34,6 +34,12 @@ def call(String event, Map args = [:]) {
     def migSummary = txt(env.CD_MIGRATION_SUMMARY)
     def migUrl = txt(env.CD_MIGRATION_URL)
     def migRow = migSummary ? ['库表变更', migUrl ? "${migSummary}（[查看SQL](${migUrl})）" : migSummary] : null
+    def requester = txt(env.CD_REQUESTER_NAME)
+    def approvedAt = txt(env.CD_PROD_APPROVED_AT)
+    def releaseNote = txt(env.CD_RELEASE_NOTE).replaceAll(/\s+/, ' ')
+    if (releaseNote.length() > 120) {
+        releaseNote = releaseNote.substring(0, 120) + '…'
+    }
 
     switch (event) {
         case 'testAuto':
@@ -64,17 +70,23 @@ def call(String event, Map args = [:]) {
             break
         case 'testDeployed':
             def tdRows = merger ? [['写代码', author], ['版本', sha], ['说明', subject]] : [['版本', sha], ['说明', subject]]
+            if (requester) {
+                tdRows << ['申请人', requester]
+            }
+            if (releaseNote) {
+                tdRows << ['发布说明', releaseNote]
+            }
             if (migRow) {
                 tdRows << migRow
             }
             card = [
                 result  : 'success',
                 envName : "${branch}→测试服·待正式",
-                headline: "【${branch} → 测试服】部署成功，待发正式服",
+                headline: "【${branch} → 测试服】部署成功，待管理员审批正式服",
                 who     : merger ?: (author ?: '未知'),
                 whoLabel: merger ? '合分支' : '写代码',
                 rows    : tdRows,
-                tip     : '验收通过后，到 Jenkins 点「发布正式服」。',
+                tip     : '验收通过后，由管理员到 Jenkins 查看发布说明并审批「发布正式服」。',
             ]
             break
         case 'prodDeployed':
@@ -83,6 +95,15 @@ def call(String event, Map args = [:]) {
             def backupOk = env.CD_BACKUP_DEPLOYED == 'true'
             def backupFailed = backupTarget && !backupOk
             def rows = [['合分支', merger], ['写代码', author], ['版本', sha], ['说明', subject]]
+            if (requester) {
+                rows << ['申请人', requester]
+            }
+            if (releaseNote) {
+                rows << ['发布说明', releaseNote]
+            }
+            if (approvedAt) {
+                rows << ['审批时间', approvedAt]
+            }
             if (backupTarget) {
                 rows << ['备用服', backupOk ? "成功（${backupTarget}）" : "失败（${backupTarget}，待补发）"]
             }
@@ -92,7 +113,7 @@ def call(String event, Map args = [:]) {
                 headline: backupFailed ? "【${branch} → 正式服】成功，备用服失败" :
                           (backupTarget ? "【${branch} → 正式服 + 备用服】部署成功" : "【${branch} → 正式服】部署成功"),
                 who     : approver ?: '未知',
-                whoLabel: '发布人',
+                whoLabel: '审批人',
                 rows    : rows,
                 tip     : backupFailed ? '正式已上线；备用服失败，请人工补发。' : '',
             ]
@@ -112,7 +133,7 @@ def call(String event, Map args = [:]) {
                 envName = branch ? "${branch}·验证" : '验证'
                 headline = '验证失败，还没有部署'
             }
-            def failWhoLabel = approver ? '发布人' : (merger ? '合分支' : (author ? '写代码' : '发起人'))
+            def failWhoLabel = approver ? '审批人' : (merger ? '合分支' : (author ? '写代码' : '发起人'))
             def failRows = []
             if (failWhoLabel != '写代码') {
                 failRows << ['写代码', author]
@@ -121,6 +142,9 @@ def call(String event, Map args = [:]) {
                 failRows << ['合分支', merger]
             }
             failRows.addAll([['版本', sha], ['说明', subject]])
+            if (track == 'prod' && releaseNote) {
+                failRows << ['发布说明', releaseNote]
+            }
             card = [
                 result  : 'fail',
                 envName : envName,
@@ -132,15 +156,31 @@ def call(String event, Map args = [:]) {
             ]
             break
         case 'aborted':
+            def approvalStatus = txt(env.CD_PROD_APPROVAL_STATUS)
             def phase = env.CD_TEST_DEPLOYED == 'true' ? '正式发布审批' : (track == 'prod' ? '正式轨道部署' : '测试服部署')
             def envName = txt(env.CD_ENV_LABEL) == '正式' ? "${branch}→正式服" : (track == 'prod' ? "${branch}→测试服·待正式" : "${branch}→测试服")
+            def abortHeadline = approvalStatus == 'REJECTED'
+                ? "已拒绝/取消正式审批【${branch ?: track}】，未发布"
+                : (approvalStatus == 'TIMEOUT'
+                    ? "正式审批已超时【${branch ?: track}】，未发布"
+                    : "已取消【${branch ?: track}】，停在${phase}")
+            def abortRows = [['合分支', merger], ['写代码', author], ['版本', sha], ['说明', subject]]
+            if (track == 'prod' && requester) {
+                abortRows << ['申请人', requester]
+            }
+            if (track == 'prod' && releaseNote) {
+                abortRows << ['发布说明', releaseNote]
+            }
+            if (approvalStatus in ['REJECTED', 'TIMEOUT'] && approver) {
+                abortRows << ['操作人', approver]
+            }
             card = [
                 result  : 'cancel',
                 envName : envName,
-                headline: "已取消【${branch ?: track}】，停在${phase}",
+                headline: abortHeadline,
                 who     : txt(env.STARTER) ?: 'GitHub/系统',
                 whoLabel: '发起人',
-                rows    : [['合分支', merger], ['写代码', author], ['版本', sha], ['说明', subject]],
+                rows    : abortRows,
             ]
             break
         case 'mergeFailed':

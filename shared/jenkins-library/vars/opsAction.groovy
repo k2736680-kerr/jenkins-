@@ -125,35 +125,14 @@ def record(Map img, Map cfg = [:]) {
     }
 }
 
-/** 正式服确认名单：admin + 任务 PROD_RELEASERS + 有 ProdRelease 角色且范围含本任务的人。 */
+/** 正式服确认名单：统一委托 prodApprovalGate.approvers()（全部全局 admin + ProdRelease 角色 + PROD_RELEASERS）。 */
 def prodApprovers() {
-    def ids = ['admin']
-    def text = (env.PROD_RELEASERS ?: '').toString()
-    ids += text.split(',').collect { it.trim() }.findAll { it && it != 'null' }
-    ids += prodRoleUsers()
-    return ids.unique().join(',')
+    return prodApprovalGate.approvers()
 }
 
 @NonCPS
 def prodRoleUsers() {
-    def out = []
-    try {
-        def m = jenkins.model.Jenkins.get().authorizationStrategy
-            .getRoleMap(com.synopsys.arc.jenkins.plugins.rolestrategy.RoleType.Project)
-        def job = (env.JOB_NAME ?: '').toString()
-        m.getRoles().each { r ->
-            if (r.permissions.any { it.id == 'hudson.model.Item.ProdRelease' } && r.pattern.matcher(job).matches()) {
-                m.getSidsForRole(r.name).each { sid ->
-                    def v = sid?.toString()
-                    if (v && v != 'authenticated' && v != 'anonymous') {
-                        out << v
-                    }
-                }
-            }
-        }
-    } catch (Throwable ignored) {
-    }
-    return out
+    return prodApprovalGate.prodRoleUsers()
 }
 
 @NonCPS

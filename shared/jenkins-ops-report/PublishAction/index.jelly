@@ -25,7 +25,7 @@
               <j:if test="${it.enableProd}">
                 <label>
                   <input type="radio" name="env" value="prod" id="pub-env-prod"/> 正式服
-                  <span class="help-inline">（先部署测试服，再由项目管理员点「发布正式服」）</span>
+                  <span class="help-inline">（先部署测试服，需填写发布说明并经全局/项目管理员审批「发布正式服」）</span>
                 </label>
               </j:if>
             </f:entry>
@@ -40,6 +40,19 @@
                 测试服可选任意非主分支（已排除 <code>${it.prodBranch}</code>）。正式服固定主分支。
               </div>
             </f:entry>
+            <div id="pub-release-note-row" style="display:none">
+              <f:entry title="发布说明 *">
+                <textarea name="releaseNote" id="pub-release-note" rows="5"
+                          class="jenkins-input" style="width:100%;max-width:640px;resize:vertical"
+                          placeholder="正式发布必填：请说明本次发布的功能变更、修复内容、影响范围及必要风险（不得为空或仅空白字符）"></textarea>
+                <div class="help-inline">
+                  提交正式服发布申请时必填，将在管理员审批弹窗、钉钉通知和发布审计记录中展示。
+                </div>
+                <div id="pub-release-note-error" style="display:none;color:#d93025;margin-top:6px;font-weight:500">
+                  正式环境发布必须填写有效的「发布说明」（不得为空或仅包含空白字符）。
+                </div>
+              </f:entry>
+            </div>
             <f:entry>
               <div style="margin-top:16px">
                 <button type="submit" class="jenkins-button jenkins-button--primary">发布</button>
@@ -49,11 +62,19 @@
           </f:form>
           <script>
             (function () {
+              var form = document.querySelector('form[name="publish"]');
               var testSelect = document.getElementById('pub-branch');
               var prodBranch = testSelect.getAttribute('data-prod-branch') || 'main';
+              var noteRow = document.getElementById('pub-release-note-row');
+              var noteInput = document.getElementById('pub-release-note');
+              var noteError = document.getElementById('pub-release-note-error');
               var testOptions = [];
               for (var i = 0; i &lt; testSelect.options.length; i++) {
                 testOptions.push(testSelect.options[i].value);
+              }
+              function currentEnv() {
+                var checked = document.querySelector('input[name=env]:checked');
+                return checked ? checked.value : 'test';
               }
               function setEnv(env) {
                 while (testSelect.options.length) testSelect.remove(0);
@@ -64,7 +85,9 @@
                   o.selected = true;
                   testSelect.add(o);
                   document.getElementById('pub-branch-help').textContent =
-                    '正式服分支固定为 ' + prodBranch + '，流程：先部署测试服 → 人工审批 → 正式服。';
+                    '正式服分支固定为 ' + prodBranch + '，流程：填写发布说明 → 先部署测试服 → 管理员审批 → 正式服。';
+                  if (noteRow) noteRow.style.display = '';
+                  if (noteInput) noteInput.setAttribute('required', 'required');
                 } else {
                   for (var j = 0; j &lt; testOptions.length; j++) {
                     var opt = document.createElement('option');
@@ -74,14 +97,129 @@
                   }
                   document.getElementById('pub-branch-help').textContent =
                     '测试服可选任意非主分支（已排除 ' + prodBranch + '）。';
+                  if (noteRow) noteRow.style.display = 'none';
+                  if (noteInput) noteInput.removeAttribute('required');
+                  if (noteError) noteError.style.display = 'none';
                 }
               }
               var radios = document.querySelectorAll('input[name=env]');
               for (var r = 0; r &lt; radios.length; r++) {
                 radios[r].addEventListener('change', function (ev) { setEnv(ev.target.value); });
               }
+              if (noteInput) {
+                noteInput.addEventListener('input', function () {
+                  if (noteError &amp;&amp; noteInput.value.replace(/[\s\u3000]+/g, '') !== '') {
+                    noteError.style.display = 'none';
+                  }
+                });
+              }
+              if (form) {
+                form.addEventListener('submit', function (ev) {
+                  if (currentEnv() === 'prod') {
+                    var val = noteInput ? noteInput.value.replace(/[\s\u3000]+/g, '') : '';
+                    if (!val) {
+                      ev.preventDefault();
+                      if (noteError) noteError.style.display = '';
+                      if (noteInput) noteInput.focus();
+                      return false;
+                    }
+                  }
+                  return true;
+                });
+              }
+              if (window.location.search &amp;&amp; /[?&amp;]ENV=prod(?:&amp;|$)/i.test(window.location.search)) {
+                var prodRadio = document.getElementById('pub-env-prod');
+                if (prodRadio) {
+                  prodRadio.checked = true;
+                  setEnv('prod');
+                }
+              }
             })();
           </script>
+          <j:set var="auditRows" value="${it.prodAuditRows}"/>
+          <style>
+            .prod-audit-wrap { overflow-x: auto; margin-top: 8px; }
+            .prod-audit-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+            .prod-audit-table th, .prod-audit-table td { padding: 8px 10px; vertical-align: middle; border-bottom: 1px solid var(--table-border-color, #e5e7eb); text-align: left; }
+            .prod-audit-table th { white-space: nowrap; font-weight: 600; color: var(--text-color-secondary, #555); }
+            .prod-audit-table td.nowrap { white-space: nowrap; }
+            .prod-audit-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; line-height: 1.4; white-space: nowrap; }
+            .prod-audit-note { min-width: 240px; max-width: 460px; }
+            .prod-audit-note details summary { cursor: pointer; list-style: none; line-height: 1.45; }
+            .prod-audit-note details summary::-webkit-details-marker { display: none; }
+            .prod-audit-note details summary .toggle-link { color: #0a66c2; font-size: 12px; margin-left: 6px; white-space: nowrap; }
+            .prod-audit-note details[open] summary .preview-text { display: none; }
+            .prod-audit-note details .toggle-close { display: none; }
+            .prod-audit-note details[open] .toggle-open { display: none; }
+            .prod-audit-note details[open] .toggle-close { display: inline; }
+            .prod-audit-note details .full-note { white-space: pre-wrap; word-break: break-word; line-height: 1.5; background: rgba(0,0,0,0.03); padding: 6px 8px; border-radius: 6px; margin-top: 4px; }
+            .prod-audit-note .plain-note { color: var(--text-color-secondary, #555); line-height: 1.45; word-break: break-word; }
+            .prod-audit-sub { font-size: 12px; color: var(--text-color-secondary, #6b7280); margin-left: 4px; white-space: nowrap; }
+          </style>
+          <h2 style="margin-top:28px;font-size:16px">正式发布审计记录（最近 20 次）</h2>
+          <j:choose>
+            <j:when test="${auditRows.isEmpty()}">
+              <p>暂无正式发布审计记录。</p>
+            </j:when>
+            <j:otherwise>
+              <div class="prod-audit-wrap">
+                <table class="jenkins-table prod-audit-table">
+                  <thead>
+                    <tr>
+                      <th>构建</th>
+                      <th>时间</th>
+                      <th>版本</th>
+                      <th>申请人</th>
+                      <th>发布说明</th>
+                      <th>审批</th>
+                      <th>结果</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <j:forEach var="a" items="${auditRows}">
+                      <tr>
+                        <td class="nowrap">
+                          <j:choose>
+                            <j:when test="${!empty(a.buildUrl)}"><a href="${a.buildUrl}">#${a.build}</a></j:when>
+                            <j:otherwise>#${a.build}</j:otherwise>
+                          </j:choose>
+                        </td>
+                        <td class="nowrap" title="${a.time}">${a.timeShort}</td>
+                        <td class="nowrap">${a.branch}<j:if test="${!empty(a.version)}"> @ <code>${a.version}</code></j:if></td>
+                        <td class="nowrap">${a.requester}</td>
+                        <td class="prod-audit-note">
+                          <j:choose>
+                            <j:when test="${a.noteLong == 'true'}">
+                              <details>
+                                <summary title="点击展开或收起完整发布说明">
+                                  <span class="preview-text">${a.notePreview}</span>
+                                  <span class="toggle-link toggle-open">展开</span>
+                                  <span class="toggle-link toggle-close">收起</span>
+                                </summary>
+                                <div class="full-note">${a.note}</div>
+                              </details>
+                            </j:when>
+                            <j:otherwise>
+                              <span class="plain-note">${a.notePreview}</span>
+                            </j:otherwise>
+                          </j:choose>
+                        </td>
+                        <td class="nowrap" title="${empty(a.approvedAt) ? a.reason : a.approvedAt}">
+                          <span class="prod-audit-badge" style="color:${a.approvalColor};background:${a.approvalBg}">${a.approvalLabel}</span>
+                          <j:if test="${!empty(a.approver)}">
+                            <span class="prod-audit-sub">${a.approver}</span>
+                          </j:if>
+                        </td>
+                        <td class="nowrap" title="${a.reason}">
+                          <span class="prod-audit-badge" style="color:${a.resultColor};background:${a.resultBg}">${a.resultLabel}</span>
+                        </td>
+                      </tr>
+                    </j:forEach>
+                  </tbody>
+                </table>
+              </div>
+            </j:otherwise>
+          </j:choose>
         </j:otherwise>
       </j:choose>
     </l:main-panel>

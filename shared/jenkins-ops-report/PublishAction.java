@@ -13,6 +13,7 @@ import hudson.model.ParameterValue;
 import hudson.model.ParametersAction;
 import hudson.model.ParametersDefinitionProperty;
 import hudson.model.StringParameterValue;
+import hudson.model.TextParameterValue;
 import hudson.security.ACL;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -163,17 +164,23 @@ public class PublishAction implements Action {
     @RequirePOST
     public void doRun(StaplerRequest2 req, StaplerResponse2 rsp,
                       @QueryParameter("env") String env,
-                      @QueryParameter("branch") String branch) throws Exception {
+                      @QueryParameter("branch") String branch,
+                      @QueryParameter("releaseNote") String releaseNote) throws Exception {
         job.checkPermission(Item.BUILD);
         String e = env == null ? "" : env.trim();
         if (!"test".equals(e) && !"prod".equals(e)) {
             throw new IllegalArgumentException("请选择测试服或正式服");
         }
+        String normalizedNote = "";
         if ("prod".equals(e)) {
             if (!isEnableProd()) {
                 throw new IllegalArgumentException("这个项目还没开正式服");
             }
-            // 项目用户也可发起正式轨道（先测后正）；卡点仍是流水线里的「发布正式服」（ProdRelease）
+            if (!isValidReleaseNote(releaseNote)) {
+                throw new IllegalArgumentException("正式环境发布必须填写有效的「发布说明」（不得为空或仅包含空白字符）");
+            }
+            normalizedNote = releaseNote.trim();
+            // 项目用户也可发起正式轨道（先测后正）；卡点仍是流水线里的管理员审批（全局 admin / ProdRelease）
             branch = getProdBranch();
         } else {
             if (branch == null || branch.trim().isEmpty()) {
@@ -195,12 +202,13 @@ public class PublishAction implements Action {
         List<ParameterValue> values = new ArrayList<>();
         values.add(new StringParameterValue("ENV", e));
         values.add(new StringParameterValue("BRANCH", branch));
+        values.add(new TextParameterValue("RELEASE_NOTE", normalizedNote));
         // 保留任务上已有的其它参数默认值（如 FORCE_BUILD=false）
         ParametersDefinitionProperty pdp = job.getProperty(ParametersDefinitionProperty.class);
         if (pdp != null) {
             for (ParameterDefinition def : pdp.getParameterDefinitions()) {
                 String name = def.getName();
-                if ("ENV".equals(name) || "BRANCH".equals(name)) {
+                if ("ENV".equals(name) || "BRANCH".equals(name) || "RELEASE_NOTE".equals(name)) {
                     continue;
                 }
                 ParameterValue dv = def.getDefaultParameterValue();
@@ -215,6 +223,195 @@ public class PublishAction implements Action {
                 new CauseAction(new Cause.UserIdCause()),
                 new ParametersAction(values));
         rsp.sendRedirect2(job.getAbsoluteUrl());
+    }
+
+    static boolean isValidReleaseNote(String raw) {
+        if (raw == null) {
+            return false;
+        }
+        String stripped = raw.replace('\u3000', ' ').trim();
+        return !stripped.isEmpty();
+    }
+
+    /** 读取最近 20 次正式发布审计记录（按构建号合并为一行，倒序展示）。 */
+    public List<Map<String, String>> getProdAuditRows() {
+        File f = new File(job.getRootDir(), "prod-release-audit.jsonl");
+        if (!f.isFile()) {
+            return Collections.emptyList();
+        }
+        Map<String, Map<String, String>> byBuild = new LinkedHashMap<>();
+        try {
+            List<String> lines = Files.readAllLines(f.toPath(), StandardCharsets.UTF_8);
+            for (String raw : lines) {
+                String line = raw.trim();
+                if (line.isEmpty()) {
+                    continue;
+                }
+                try {
+                    JSONObject o = JSONObject.fromObject(line);
+                    String build = o.optString("buildNumber", "").trim();
+                    String key = build.isEmpty() ? ("row-" + byBuild.size() + "-" + o.optString("timestamp", "")) : build;
+                    Map<String, String> row = byBuild.get(key);
+                    if (row == null) {
+                        row = new LinkedHashMap<>();
+                        row.put("build", build);
+                        row.put("buildUrl", "");
+                        row.put("time", "");
+                        row.put("timeShort", "");
+                        row.put("branch", "");
+                        row.put("version", "");
+                        row.put("requester", "");
+                        row.put("note", "");
+                        row.put("notePreview", "");
+                        row.put("noteLong", "false");
+                        row.put("approvalStatus", "");
+                        row.put("approvalLabel", "");
+                        row.put("approvalColor", "#666");
+                        row.put("approvalBg", "#f1f3f5");
+                        row.put("approver", "");
+                        row.put("approvedAt", "");
+                        row.put("approvedAtShort", "");
+                        row.put("result", "");
+                        row.put("resultLabel", "");
+                        row.put("resultColor", "#666");
+                        row.put("resultBg", "#f1f3f5");
+                        row.put("reason", "");
+                    }
+                    // 把最新写入的构建移到末尾，后面再反转实现倒序
+                    byBuild.remove(key);
+                    byBuild.put(key, row);
+
+                    String ts = o.optString("timestamp", "").trim();
+                    if (!ts.isEmpty()) {
+                        row.put("time", ts);
+                        row.put("timeShort", shortTime(ts));
+                    }
+                    putIfNonEmpty(row, "buildUrl", o.optString("buildUrl", ""));
+                    putIfNonEmpty(row, "branch", o.optString("branch", ""));
+                    putIfNonEmpty(row, "version", o.optString("version", ""));
+                    putIfNonEmpty(row, "requester", o.optString("requesterName", ""));
+                    putIfNonEmpty(row, "approver", o.optString("approverName", ""));
+                    String appAt = o.optString("approvedAt", "").trim();
+                    if (!appAt.isEmpty()) {
+                        row.put("approvedAt", appAt);
+                        row.put("approvedAtShort", shortTime(appAt));
+                    }
+                    putIfNonEmpty(row, "reason", o.optString("reason", ""));
+
+                    String note = o.optString("releaseNote", "").replace('\u3000', ' ').trim();
+                    if (!note.isEmpty()) {
+                        row.put("note", note);
+                        String single = note.replaceAll("\\s+", " ");
+                        if (single.length() > 48) {
+                            row.put("notePreview", single.substring(0, 48) + "…");
+                            row.put("noteLong", "true");
+                        } else {
+                            row.put("notePreview", single);
+                            row.put("noteLong", note.contains("\n") ? "true" : "false");
+                        }
+                    }
+
+                    String st = o.optString("approvalStatus", "").trim();
+                    String ev = o.optString("event", "").trim();
+                    if (!st.isEmpty()) {
+                        row.put("approvalStatus", st);
+                    } else if (!ev.isEmpty() && !"RESULT".equals(ev)) {
+                        row.put("approvalStatus", ev);
+                    }
+                    String res = o.optString("deployResult", "").trim();
+                    if (!res.isEmpty()) {
+                        row.put("result", res);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        List<Map<String, String>> list = new ArrayList<>(byBuild.values());
+        Collections.reverse(list);
+        if (list.size() > 20) {
+            list = list.subList(0, 20);
+        }
+        for (Map<String, String> row : list) {
+            applyApprovalBadge(row);
+            applyResultBadge(row);
+            if (row.get("notePreview").isEmpty()) {
+                row.put("notePreview", row.get("reason").isEmpty() ? "—" : row.get("reason"));
+            }
+        }
+        return list;
+    }
+
+    private static void putIfNonEmpty(Map<String, String> map, String key, String val) {
+        if (val != null) {
+            String t = val.trim();
+            if (!t.isEmpty()) {
+                map.put(key, t);
+            }
+        }
+    }
+
+    private static String shortTime(String ts) {
+        // "2026-12-19 14:29:28" -> "12-19 14:29"
+        if (ts != null && ts.length() >= 16 && ts.charAt(4) == '-') {
+            return ts.substring(5, 16);
+        }
+        return ts == null ? "" : ts;
+    }
+
+    private static void applyApprovalBadge(Map<String, String> row) {
+        String st = row.get("approvalStatus");
+        if ("APPROVED".equals(st)) {
+            row.put("approvalLabel", "已通过");
+            row.put("approvalColor", "#0b6b3a");
+            row.put("approvalBg", "#e6f4ea");
+        } else if ("PENDING".equals(st)) {
+            row.put("approvalLabel", "待审批");
+            row.put("approvalColor", "#8a5a00");
+            row.put("approvalBg", "#fef7e0");
+        } else if ("REJECTED".equals(st)) {
+            row.put("approvalLabel", "已拒绝");
+            row.put("approvalColor", "#b42318");
+            row.put("approvalBg", "#fee4e2");
+        } else if ("TIMEOUT".equals(st)) {
+            row.put("approvalLabel", "已超时");
+            row.put("approvalColor", "#b54708");
+            row.put("approvalBg", "#ffead5");
+        } else if (st.startsWith("BLOCKED")) {
+            row.put("approvalLabel", "已拦截");
+            row.put("approvalColor", "#b42318");
+            row.put("approvalBg", "#fee4e2");
+        } else {
+            row.put("approvalLabel", st.isEmpty() ? "—" : st);
+        }
+    }
+
+    private static void applyResultBadge(Map<String, String> row) {
+        String res = row.get("result");
+        if ("SUCCESS".equals(res)) {
+            row.put("resultLabel", "成功");
+            row.put("resultColor", "#0b6b3a");
+            row.put("resultBg", "#e6f4ea");
+        } else if ("FAILURE".equals(res)) {
+            row.put("resultLabel", "失败");
+            row.put("resultColor", "#b42318");
+            row.put("resultBg", "#fee4e2");
+        } else if ("ABORTED".equals(res)) {
+            row.put("resultLabel", "已取消");
+            row.put("resultColor", "#b54708");
+            row.put("resultBg", "#ffead5");
+        } else if ("NOT_DEPLOYED".equals(res)) {
+            row.put("resultLabel", "未部署");
+            row.put("resultColor", "#495057");
+            row.put("resultBg", "#f1f3f5");
+        } else if ("PENDING".equals(res)) {
+            row.put("resultLabel", "部署中");
+            row.put("resultColor", "#175cd3");
+            row.put("resultBg", "#eff8ff");
+        } else {
+            row.put("resultLabel", res.isEmpty() ? "—" : res);
+        }
     }
 
     private List<String> listRemoteBranches() {

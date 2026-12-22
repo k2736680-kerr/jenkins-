@@ -422,6 +422,101 @@ public class ConfigFileAction implements Action {
                 + "cat \"$F\"\n";
     }
 
+    private static String endpointCheckScript() {
+        return """
+check_endpoints_in_file() {
+  local f="$1" want_name="$2" key val url host rc=0
+  [ -f "$f" ] || return 0
+  command -v curl >/dev/null 2>&1 || return 0
+  local is_yaml=0
+  case "$want_name" in *.yaml|*.yml) is_yaml=1 ;; esac
+
+  while IFS='|' read -r key val; do
+    [ -n "$key" ] || continue
+    [ -n "$val" ] || continue
+    case "$val" in
+      true|false|TRUE|FALSE|null|~|*'${'*|*'__'*) continue ;;
+    esac
+    url=""
+    case "$val" in
+      http://*|https://*|HTTP://*|HTTPS://*) url="$val" ;;
+      *.*)
+        if printf '%s' "$val" | grep -qE '^[A-Za-z0-9.-]+(:[0-9]+)?$'; then
+          url="https://${val}"
+        fi
+        ;;
+    esac
+    [ -n "$url" ] || continue
+    host="${url#*://}"
+    host="${host%%/*}"
+    host="${host##*@}"
+    host="${host%%:*}"
+    case "$host" in
+      ''|localhost|127.0.0.1|0.0.0.0|host.docker.internal) continue ;;
+      *.*) ;;
+      *) continue ;;
+    esac
+
+    rc=0
+    curl -sS --connect-timeout 4 --max-time 6 -o /dev/null "$url" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      rm -f "$f"
+      case "$host" in
+        *.ivolces.com|*-internal.aliyuncs.com|*-vpc.aliyuncs.com|100.64.*)
+          echo "[config][ERROR] ${key}=${val} 为不可达的云内网 Endpoint（请改用公网域名，如去掉 ivolces / -internal），未写入" >&2
+          ;;
+        *)
+          echo "[config][ERROR] ${key}=${val} 无法连通（curl exit=${rc}，请检查域名或网络），未写入" >&2
+          ;;
+      esac
+      return 5
+    fi
+  done <<EOF
+$(awk -v is_yaml="$is_yaml" '
+function trim(s) { gsub(/^[ \\t\\r]+|[ \\t\\r]+$/, "", s); return s }
+function unquote(s,   q, idx) {
+  s = trim(s)
+  q = substr(s, 1, 1)
+  if (q == "\\"" || q == "\\x27") {
+    s = substr(s, 2)
+    idx = index(s, q)
+    if (idx > 0) return trim(substr(s, 1, idx - 1))
+    return trim(s)
+  }
+  sub(/[ \\t]+#.*$/, "", s)
+  return trim(s)
+}
+/^[ \\t]*#/ || /^[ \\t]*$/ { next }
+{
+  line = $0
+  sub(/\\r$/, "", line)
+  if (is_yaml == 1) {
+    if (match(line, /^[ \\t]*([A-Za-z0-9_]*_)?[Ee][Nn][Dd][Pp][Oo][Ii][Nn][Tt][ \\t]*:[ \\t]*(.*)$/)) {
+      pos = index(line, ":")
+      k = trim(substr(line, 1, pos - 1))
+      v = unquote(substr(line, pos + 1))
+    } else {
+      next
+    }
+  } else {
+    sub(/^[ \\t]*export[ \\t]+/, "", line)
+    pos = index(line, "=")
+    if (pos <= 1) next
+    k = trim(substr(line, 1, pos - 1))
+    v = unquote(substr(line, pos + 1))
+    if (k !~ /^[A-Za-z0-9_]+$/) next
+  }
+  kl = tolower(k)
+  if (kl != "endpoint" && kl !~ /_endpoint$/) next
+  if (kl ~ /_use_path_style_endpoint$/ || kl ~ /^otel_/ || kl ~ /_(private|internal)_endpoint$/) next
+  if (v != "") print k "|" v
+}
+' "$f")
+EOF
+}
+""";
+    }
+
     private static String writeScript(Map<String, String> t, String text) {
         String b64 = Base64.getMimeEncoder(76, "\n".getBytes(StandardCharsets.US_ASCII))
                 .encodeToString(text.getBytes(StandardCharsets.UTF_8));
@@ -432,12 +527,14 @@ public class ConfigFileAction implements Action {
                 + "[ -S \"$rt/docker.sock\" ] && export XDG_RUNTIME_DIR=$rt DOCKER_HOST=unix://$rt/docker.sock; fi\n"
                 + "compose() { if docker compose version >/dev/null 2>&1; then docker compose --project-name \"$P\" \"$@\"; "
                 + "else docker-compose --project-name \"$P\" \"$@\"; fi; }\n"
+                + endpointCheckScript()
                 + "mkdir -p \"$S\" \"$(dirname \"$F\")\"\n"
                 + "cd \"$S\"\n"
-                + "ts=$(date +%Y%m%d-%H%M%S)\n"
                 + "mkdir -p .archive/config\n"
-                + "if [ -f \"$F\" ]; then cp -p \"$F\" \".archive/config/$N.$ts\"; log \"备份 $S/.archive/config/$N.$ts\"; fi\n"
                 + "base64 -d > \".archive/config/.$N.new\" <<'B64'\n" + b64 + "\nB64\n"
+                + "check_endpoints_in_file \".archive/config/.$N.new\" \"$N\"\n"
+                + "ts=$(date +%Y%m%d-%H%M%S)\n"
+                + "if [ -f \"$F\" ]; then cp -p \"$F\" \".archive/config/$N.$ts\"; log \"备份 $S/.archive/config/$N.$ts\"; fi\n"
                 + "if [ -f \"$F\" ]; then cat \".archive/config/.$N.new\" > \"$F\"; rm -f \".archive/config/.$N.new\"; else mv \".archive/config/.$N.new\" \"$F\"; fi\n"
                 + "log \"已写入 $F\"\n"
                 + "{ ls -1t .archive/config/\"$N\".* 2>/dev/null || true; } | tail -n +31 | xargs -r rm -f\n"
