@@ -16,7 +16,7 @@
 | 东西 | 位置 |
 |---|---|
 | Jenkins | [http://10.0.30.155:39322/](http://10.0.30.155:39322/)，文件夹 `ad-products`、`ai-products`、`app-products`、`biz-products`（下有子文件夹 `sirius`、`spica`、`vega`）、`middleware` |
-| 共享库 | 155 容器内 `/var/jenkins_home/jenkins-library-mirror`，分支 `master`（2026-12-22 已合入统一重构 `feat/platform-unify`，合并提交 `849746c`；回退标签 `pre-platform-unify-20261222T053634Z`）；本仓 `shared/jenkins-library/` 是快照，`_SNAPSHOT.txt` 写了提交号 |
+| 共享库 | 155 容器内 `/var/jenkins_home/jenkins-library-mirror`，分支 `master`（2026-12-22 已合入统一重构 `feat/platform-unify`，合并提交 `849746c`，当前 `864f3e6`；回退标签 `pre-platform-unify-20261222T053634Z`）；本仓 `shared/jenkins-library/` 是快照，`_SNAPSHOT.txt` 写了提交号。**更新共享库**：改 `jenkins-library` 仓（GitHub `Ad-Quanta/jenkins-library`）→ 跑 `test/run.sh` → 推 GitHub → 再推 mirror：mirror 的 master 是检出状态，不能直接推，先推到旁支再在 mirror 里 `git merge --ff-only`；推前若报 `unable to create temporary object directory`，是 `.git` 属主被容器改成 uid 1000，先 `sudo chown -R hadoop:hadoop .git`，合并后改回 `1000:1000` |
 | 启动脚本 | 155 `/data/stacks/jenkins/deploy/init.groovy.d/`；本仓 `shared/jenkins-init/` 是副本（`security.groovy` 含密码，不进本仓） |
 | Windows 打包 Jenkins | `10.0.10.204:8082`、`10.0.10.205:8082`（固件打包，独立实例）；钉钉登录 + 本地账号，脚本见 `shared/jenkins-init/win-*.groovy`，说明见 `shared/docs/访问凭据与登录方式.md` 2.5 |
 | 插件 martech-ops-report | 源码维护在 `Ad-Quanta/jenkins-platform`（本仓 `shared/jenkins-ops-report/` 为快照），由 `jenkins-platform` 流水线编译并更新到 155 `plugins/martech-ops-report.jpi` |
@@ -46,7 +46,7 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 ## 方案铁律
 
 - 发布：侧栏「发布」→ 选测试环境/生产环境 → 选分支 →（**生产环境必填**「发布说明」，非空非纯空白）→ 点发布。**推代码不自动部署**。
-- 测试环境：任意非主分支（无需发布说明）；生产环境：锁 `main`/`master`，先部署测试环境 → **发布审批**（全部全局 `admin` ∪ `<项目>-管理员` `ProdRelease` ∪ `PROD_RELEASERS`，不排除本人）→ 部署生产。统一由共享库 `prodApprovalGate` 控制与审计：审批绑定 sha / 目标 / 镜像 / digest（不一致 `BLOCKED_APPROVAL_MISMATCH`）；审计三路落盘（任务目录 `prod-release-audit.jsonl`、集中目录 `/var/jenkins_home/audit/prod-release/`、归档 `prod-release-audit.json`）；拦截空说明及 `Restart from Stage` 绕过。
+- 测试环境：任意非主分支（无需发布说明）；生产环境：锁 `main`/`master`，先部署测试环境 → **发布审批**（全部全局 `admin` ∪ `<项目>-管理员` `ProdRelease` ∪ `PROD_RELEASERS`，不排除本人）→ 部署生产。统一由共享库 `prodApprovalGate` 控制与审计（弹窗列「可批准人」，无权限者点批准页面提示「没有权限批准发布」，脚本在 `userContent/martech-zh-global.js`）：审批绑定 sha / 目标 / 镜像 / digest（不一致 `BLOCKED_APPROVAL_MISMATCH`）；审计三路落盘（任务目录 `prod-release-audit.jsonl`、集中目录 `/var/jenkins_home/audit/prod-release/`、归档 `prod-release-audit.json`）；拦截空说明及 `Restart from Stage` 绕过。
 - 术语统一：测试环境 / 生产环境 / 发布审批 / 测试发布 / 正式发布 / 批准发布（不再说测服、正式服）。参数由 `cdParams` 统一生成，项目 Jenkinsfile 不写 `properties`；高级选项 `FORCE_BUILD` / `BACKUP_ONLY` / `DRY_RUN` 只给管理员 / 项目管理员。新任务或改配置后先 `DRY_RUN` 演练。
 - 配置三层合并（共享库 `resources/cd/`）：`company.yaml` → `stacks/<栈>.yaml` → `targets.yaml` → 项目 Jenkinsfile，后者覆盖前者；项目 Jenkinsfile 只写差异。中间件的 compose 可内联在 Jenkinsfile（`composeText`），不另建仓库。
 - 打包只在 build worker（01/02/03/04/05，必须一致，见 `shared/docs/节点说明-build-worker.md`）。155 和目标机不打包。

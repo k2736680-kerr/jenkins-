@@ -265,7 +265,7 @@ def require(Map cfg = [:]) {
     if (extraNotice) {
         lines << extraNotice
     }
-    lines << "可批准人：${approverNames(allowedList)}（其他人点击「批准发布」无效，请联系他们）"
+    lines << "可批准人：${approverNames(allowedList)}"
     lines << (cfg.footer != null ? cfg.footer.toString() : '请确认测试环境已验收；失败只回滚镜像，库表不自动回退。')
     def msg = lines.join('\n')
 

@@ -64,4 +64,4 @@
 | 7 中文化与术语 | 完成 | 术语表见通用规则；插件权限名待下次发布 `jenkins-platform` 生效 |
 | 8 目录显示名与保留 20 次 | 完成 | `display-and-keep.py`；URL 与内部 ID 不变 |
 | 9 构建资源 | 大部分完成 | Controller 0 执行器、Linux 池保持；Windows 4 个节点全部在线 |
-| Issue #1～#5 | 修复并线上 | 随 `849746c` 起合入 `master`，GitHub master = `2309aff` |
+| Issue #1～#5 | 修复并线上 | 随 `849746c` 起合入 `master`，GitHub master 之后又有 `c3adfd0`、`864f3e6`（审批弹窗列可批准人、无权限提示），当前 mirror / GitHub master = `864f3e6` |
