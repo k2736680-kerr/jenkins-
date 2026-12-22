@@ -18,6 +18,7 @@
 | Jenkins | [http://10.0.30.155:39322/](http://10.0.30.155:39322/)，文件夹 `ad-products`、`ai-products`、`app-products`、`biz-products`（下有子文件夹 `sirius`、`spica`、`vega`）、`middleware` |
 | 共享库 | 155 容器内 `/var/jenkins_home/jenkins-library-mirror`，分支 `master`；本仓 `shared/jenkins-library/` 是快照 |
 | 启动脚本 | 155 `/data/stacks/jenkins/deploy/init.groovy.d/`；本仓 `shared/jenkins-init/` 是副本（`security.groovy` 含密码，不进本仓） |
+| Windows 打包 Jenkins | `10.0.10.204:8082`、`10.0.10.205:8082`（固件打包，独立实例）；钉钉登录 + 本地账号，脚本见 `shared/jenkins-init/win-*.groovy`，说明见 `shared/docs/访问凭据与登录方式.md` 2.5 |
 | 插件 martech-ops-report | 源码维护在 `Ad-Quanta/jenkins-platform`（本仓 `shared/jenkins-ops-report/` 为快照），由 `jenkins-platform` 流水线编译并更新到 155 `plugins/martech-ops-report.jpi` |
 
 任务共 24 个业务/平台任务 + 4 个 Flutter App 任务 + 2 个 SCM SDK 任务（2026-12-19 线上只读核对）：`ad-products/` 下 activity-core、adoptrack-auth、alnair、martechmng-be、martechmng-fe、membership-core（`altair` 当前为空文件夹）；`ai-products/python-insight`；`app-products/` 下 flutter-ci、auro-talk/{android,ios}、stepfit/{android,ios}（`@feat/flutter-cd`）、mediation-sdk/{android,ios}（SCM）；`biz-products/` 下 alphecca-grpc、crp-server、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api、`sirius/` 下 sirius-grpc、sirius-proxy、`spica/` 下 spica、spica-go、`vega/` 下 vega-api、vega-server；`middleware/` 下 jenkins-platform、seaweedfs。以上 `@master` 任务共用 `jenkins-library@master`（`7627a9f`），Flutter 任务共用 `feat/flutter-cd`（`4e9e2cb`）。
