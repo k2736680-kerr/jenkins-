@@ -239,7 +239,7 @@ phpCdPipeline(
     projectName       : '<项目>',
     repo              : '<仓库 SSH 地址>',
     credentialsId     : 'git-mario',
-    prodBranch        : 'master',      // PHP 默认 master；用 main 就写 main
+    prodBranch        : 'master',      // PHP 默认 main；业务仓主分支是 master 就像这样显式写
     // enableProd     : false,         // 只有测试环境就写 false，并删掉 prod / backup 段
 
     // CI：composer install → audit → php -l → phpunit

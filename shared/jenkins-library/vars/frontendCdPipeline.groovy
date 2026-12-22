@@ -43,14 +43,17 @@ def call(Map cfg) {
     def keepBuilds = (cfg.keepBuilds ?: 20).toString()
     env.CD_DINGTALK_CREDENTIAL = dingtalkCredential
 
-    properties([parameters([
+    def refreshed = cdParamsGuard { properties([parameters([
         choice(name: 'ENV', choices: ['test', 'prod'],
                description: "test=测试环境（${testBranch} 分支）；prod=生产环境（${prodBranch} 分支，需填写发布说明并经管理员发布审批）"),
         text(name: 'RELEASE_NOTE', defaultValue: '',
              description: '【生产环境必填】本次发布的功能变更、修复内容、影响范围及风险说明（不得为空或仅空白字符；测试环境无需填写）'),
         booleanParam(name: 'DRY_RUN', defaultValue: false,
              description: '【运维】演练：只检出并校验配置，不构建、不部署、不审批'),
-    ])])
+    ])]) }
+    if (refreshed) {
+        return
+    }
 
     def c = [cfg: cfg, project: project]
 

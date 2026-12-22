@@ -160,7 +160,7 @@ def call(String event, Map args = [:]) {
             def phase = env.CD_TEST_DEPLOYED == 'true' ? '发布审批' : (track == 'prod' ? '生产发布的测试部署' : '测试环境部署')
             def envName = txt(env.CD_ENV_LABEL) == '正式' ? "${branch}→生产环境" : (track == 'prod' ? "${branch}→测试环境·待审批" : "${branch}→测试环境")
             def abortHeadline = approvalStatus == 'REJECTED'
-                ? "发布审批被拒绝/取消【${branch ?: track}】，未发布"
+                ? "发布审批被拒绝【${branch ?: track}】，未发布"
                 : (approvalStatus == 'TIMEOUT'
                     ? "发布审批已超时【${branch ?: track}】，未发布"
                     : "已取消【${branch ?: track}】，停在${phase}")

@@ -58,8 +58,11 @@ def call(String stack, Map cfg0, Map hooks) {
         return
     }
 
-    // 参数由流水线统一生成；新参数页在第一次运行后生效（上线后各任务跑一次 DRY_RUN 即可）
-    properties([parameters(cdParams(stack: stack, testBranch: testBranch, prodBranch: prodBranch, backup: img.envs.backup != null))])
+    // 参数由流水线统一生成；换新脚本后的第一次运行只刷新参数页（cdParamsGuard，NOT_BUILT），之后再跑 DRY_RUN / 发布
+    def defineParams = { properties([parameters(cdParams(stack: stack, testBranch: testBranch, prodBranch: prodBranch, backup: img.envs.backup != null))]) }
+    if (cdParamsGuard(defineParams)) {
+        return
+    }
 
     pipeline {
         agent none

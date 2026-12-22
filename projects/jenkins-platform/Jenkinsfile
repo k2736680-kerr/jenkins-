@@ -1,7 +1,8 @@
 // Jenkins 自身管控与定制更新流水线（在 build worker 节点打包，经人工审批后更新 155）
 @Library('jenkins-library@master') _
 
-properties([parameters(cdParams(stack: 'go', testBranch: 'test', prodBranch: 'main', backup: false))])
+// 换新脚本后的第一次运行只刷新参数页，不往下执行（cdParamsGuard）
+if (cdParamsGuard { properties([parameters(cdParams(stack: 'go', testBranch: 'test', prodBranch: 'main', backup: false))]) }) { return }
 
 def PROJECT_NAME = 'jenkins-platform'
 def IMAGE_REPO = 'moyoung-cn-guangzhou.cr.volces.com/service/jenkins-platform'

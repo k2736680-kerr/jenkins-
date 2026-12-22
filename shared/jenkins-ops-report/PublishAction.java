@@ -455,6 +455,10 @@ public class PublishAction implements Action {
             row.put("approvalLabel", "已拒绝");
             row.put("approvalColor", "#b42318");
             row.put("approvalBg", "#fee4e2");
+        } else if ("CANCELLED".equals(st)) {
+            row.put("approvalLabel", "已取消");
+            row.put("approvalColor", "#475467");
+            row.put("approvalBg", "#f2f4f7");
         } else if ("TIMEOUT".equals(st)) {
             row.put("approvalLabel", "已超时");
             row.put("approvalColor", "#b54708");

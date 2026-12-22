@@ -63,12 +63,15 @@ def call(Map cfg) {
     def keepBuilds = (cfg.keepBuilds ?: 20).toString()
     def target = "${project}@${host}".toString()
 
-    properties([parameters([
+    def refreshed = cdParamsGuard { properties([parameters([
         text(name: 'RELEASE_NOTE', defaultValue: '',
              description: '【必填】本次发布的变更内容、影响范围及风险说明（不得为空或仅空白字符）'),
         booleanParam(name: 'DRY_RUN', defaultValue: false,
              description: '【运维】演练：只检查 SSH 连通和 compose 文件，不构建、不部署、不审批'),
-    ])])
+    ])]) }
+    if (refreshed) {
+        return
+    }
 
     pipeline {
         agent none

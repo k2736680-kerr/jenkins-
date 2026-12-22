@@ -269,12 +269,13 @@ def require(Map cfg = [:]) {
     } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
         env.CD_APPROVAL_WAIT_SEC = ((System.currentTimeMillis() - waitStart).intdiv(1000L)).toString()
         def isTimeout = isTimeoutInterruption(e)
-        def status = isTimeout ? 'TIMEOUT' : 'REJECTED'
+        // 审批弹窗上点「Abort」= REJECTED（Rejection 原因）；其它人为中断（点停止按钮 / API stop）= CANCELLED
+        def status = isTimeout ? 'TIMEOUT' : (isRejection(e) ? 'REJECTED' : 'CANCELLED')
         def aborter = interruptionUser(e)
         env.CD_PROD_APPROVED = 'false'
         env.CD_PROD_APPROVAL_STATUS = status
-        env.CD_PROD_APPROVER_ID = aborter.id ?: ''
-        env.CD_PROD_APPROVER = aborter.name ?: ''
+        env.CD_PROD_APPROVER_ID = status == 'REJECTED' ? (aborter.id ?: '') : ''
+        env.CD_PROD_APPROVER = status == 'REJECTED' ? (aborter.name ?: '') : ''
         env.CD_PROD_APPROVED_AT = nowCn()
         appendAuditRecord([
             event         : status,
@@ -286,7 +287,9 @@ def require(Map cfg = [:]) {
             version       : version,
             image         : image,
             releaseNote   : note,
-            reason        : isTimeout ? "审批超时（${timeoutLabel}）" : '审批被拒绝或取消',
+            reason        : isTimeout ? "审批超时（${timeoutLabel}）"
+                : (status == 'REJECTED' ? "审批被拒绝（操作人 ${aborter.name ?: aborter.id ?: '未知'}）"
+                    : "审批期间被人工取消（操作人 ${aborter.name ?: aborter.id ?: '未知'}）"),
         ])
         throw e
     }
@@ -485,13 +488,28 @@ def isTimeoutInterruption(Throwable e) {
 }
 
 @NonCPS
+def isRejection(Throwable e) {
+    try {
+        for (def c : e.getCauses()) {
+            if (c.getClass().getName().endsWith('Rejection')) {
+                return true
+            }
+        }
+    } catch (Throwable ignored) {
+    }
+    return false
+}
+
+@NonCPS
 def interruptionUser(Throwable e) {
     try {
         def causes = e.getCauses()
         for (def c : causes) {
-            if (c instanceof jenkins.model.CauseOfInterruption.UserInterruption) {
-                def id = c.getUser()?.getId() ?: ''
-                def name = c.getUser()?.getDisplayName() ?: c.getUser()?.getFullName() ?: id
+            // UserInterruption（停止按钮）与 input 的 Rejection（Abort 按钮）都有 getUser()
+            if (c instanceof jenkins.model.CauseOfInterruption.UserInterruption || c.getClass().getName().endsWith('Rejection')) {
+                def u = c.getUser()
+                def id = u?.getId() ?: ''
+                def name = u?.getDisplayName() ?: u?.getFullName() ?: id
                 return [id: id.toString(), name: name.toString()]
             }
         }

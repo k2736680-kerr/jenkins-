@@ -33,6 +33,7 @@ jenkins-/
 │   ├── jenkins-init/           155 启动脚本副本、worker 基线检查
 │   ├── node-base/              Next 基础镜像 Dockerfile 和构建脚本（未推仓）
 │   ├── jenkins-ops-report/     插件源码
+│   ├── platform-unify/         统一重构：生成 / 切换工具、验收记录、切换步骤
 │   └── jenkins-dingtalk-oidc/  钉钉登录服务源码副本
 └── secrets/                    账号密码（git 忽略）
 ```
