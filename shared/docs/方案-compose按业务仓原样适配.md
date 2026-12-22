@@ -3,14 +3,14 @@
 > 状态：**2026-12-01 已评审通过并实施**（三条确认项都同意）。
 > - 共享库：`resources/deploy.sh`（`render()` 新规则 + `verify_compose()`）、`vars/imageDeploy.groovy`（`portFrom()` + `renderPlaceholders()` 换写死正式口）。改动被 root 的 `e61d1b9` 一并提交（提交说明是 PHP 通知，内容含本方案）；标签 **`v4`** = `e61d1b9`；回退标签 `pre-compose-as-is-20261201`。
 > - 顺手修复：`78be2a5` 重构后 `render()` 漏了 `__NAME__`、`__GIT_SHA__`（phact / fusionhub / deneb 在用），已补回。
-> - 验证：worker-05 上 `docker compose config` 四种情况（正常 / 回滚渲染 / override 写 `:latest` 被拦 / 容器名不对被拦）全对；vega-api `#68` 测试服 SUCCESS。
+> - 验证：worker-05 上 `docker compose config` 四种情况（正常 / 回滚渲染 / override 写 `:latest` 被拦 / 容器名不对被拦）全对；vega-api `#68` 测试环境 SUCCESS。
 > - 未做：§4 第 5 步 vega-server（Frank 正在跑该任务，未插队）；第 6 步真实故障回滚演练（只做了渲染 + config 验证）。
 > 依据：2026-12-01 只读核对。共享库 155 mirror `master` = `78be2a5`（部署已统一到 `resources/deploy.sh` + `vars/imageDeploy.groovy`，Go / PHP 共用）。
 > 原则：**以业务仓 `docker/docker-compose.yaml` 为准**。同事写什么，流水线就部署什么；流水线只把「镜像、栈目录、端口」三类值钉死，其余一个字不改。
 
 ## 1. 现状
 
-### 1.1 同事的新写法（已在业务仓 / 正式服出现）
+### 1.1 同事的新写法（已在业务仓 / 生产环境出现）
 
 | 写法 | 出现在 |
 |---|---|
@@ -35,8 +35,8 @@
 |---|---|---|
 | 1 | 写死 `:latest` | 流水线打的 `<sha7>-<arch>` 用不上，实际跑的是 `:latest` |
 | 2 | `${IMAGE:-…:latest}` | 流水线 up 时能用新镜像；**人手动 `docker compose up` 会退回 `:latest`**；**回滚失效**（回滚时环境里的 `IMAGE` 仍是新镜像） |
-| 3 | `${HOST_PORT:-…}` | 流水线不传 `HOST_PORT`，测试服 / 备用服会用正式端口的默认值 |
-| 4 | 端口写死成正式端口 | 测试服（如 vega-api 8181）、备用服用错端口 |
+| 3 | `${HOST_PORT:-…}` | 流水线不传 `HOST_PORT`，测试环境 / 备用服会用正式端口的默认值 |
+| 4 | 端口写死成正式端口 | 测试环境（如 vega-api 8181）、备用服用错端口 |
 | 5 | `SERVICE_VERSION` 写死 | 日志里的版本号是旧的 |
 
 ## 2. 改法（只改共享库，所有项目一起生效）
@@ -79,8 +79,8 @@
 | 项目 | 业务仓 compose | 流水线改完后 | 还要人做 |
 |---|---|---|---|
 | vega-api | 占位符写法（正式机手改版**没进仓库**） | 照常 | 同事要用新写法，就把正式机那份提交进业务仓 `test` 分支（我也可以代提交） |
-| vega-server | `${IMAGE:-…}` / `${HOST_PORT}` / `${STACK_DIR}` | 镜像、端口钉死，回滚可用 | 无（项目暂停，先测试服验证） |
-| pollux、proxima | `:latest` + 写死正式端口 | 可接入；测试服端口自动换 | 接入时建任务（需你批准） |
+| vega-server | `${IMAGE:-…}` / `${HOST_PORT}` / `${STACK_DIR}` | 镜像、端口钉死，回滚可用 | 无（项目暂停，先测试环境验证） |
+| pollux、proxima | `:latest` + 写死正式端口 | 可接入；测试环境端口自动换 | 接入时建任务（需你批准） |
 | sirius-proxy | compose 无 image，`:latest` 在目标机 override | 自检会拦下（§2.2-2） | 把 override 里的 `image:` 删掉，或把 image 搬进业务仓 compose |
 | sirius-grpc、alphecca-grpc | 已切流：业务仓 compose 有 ports；正式 override 已去 `image`/`ports`（2026-12-02） | — | 已处理 |
 | moy-requestly、volcengine-web | 同上 | 同上 | 先找到业务仓 |
@@ -94,13 +94,13 @@
 | 1 | 拉 155 mirror 最新 `master`，确认没人正在改 `deploy.sh` / `imageDeploy.groovy`；打标签 `pre-compose-as-is-<日期>` | 标签存在 | — |
 | 2 | 改 `resources/deploy.sh`：`render()` 加 §2.1 规则；`compose up` 前加 §2.2 自检 | 本地用 vega-api 手改版、pollux、vega-server、sirius-proxy（含 override）四份样本跑 `render` + `docker compose config`，逐份看输出 | `git revert` |
 | 3 | 改 `vars/imageDeploy.groovy`：`renderPlaceholders()` 加写死正式端口的替换 | Jenkins 语法检查 | `git revert` |
-| 4 | vega-api 跑 `test`：测试服 8181，健康 200 | 测试服 `docker compose config` 镜像 = `<sha7>-amd64` | 回退标签 |
-| 5 | vega-server 跑 `test`（只测试服） | 镜像钉死、端口 8180、手动 `docker compose up` 不变 `:latest` | 同上 |
-| 6 | 故意让健康失败一次（测试服），确认回滚回到上一版镜像 | `current-image` 与容器镜像都是上一版 | 同上 |
+| 4 | vega-api 跑 `test`：测试环境 8181，健康 200 | 测试环境 `docker compose config` 镜像 = `<sha7>-amd64` | 回退标签 |
+| 5 | vega-server 跑 `test`（只测试环境） | 镜像钉死、端口 8180、手动 `docker compose up` 不变 `:latest` | 同上 |
+| 6 | 故意让健康失败一次（测试环境），确认回滚回到上一版镜像 | `current-image` 与容器镜像都是上一版 | 同上 |
 | 7 | 打新标签 `v4`；vega-api 任务改 `@v4`，其余任务 `@master` 自动生效 | — | 任务改回 `@v3` |
 | 8 | 更新文档：`所有项目通用规则.md`（新增「compose 两种写法都支持」）、`新项目接入清单.md`、各项目接入方案 | — | — |
 
-正式服不在本方案里跑。正式发布照旧由有权限的人点。
+生产环境不在本方案里跑。正式发布照旧由有权限的人点。
 
 ## 5. 风险
 

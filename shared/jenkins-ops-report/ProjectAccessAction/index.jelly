@@ -11,8 +11,8 @@
           <h1>项目成员 — ${it.job.displayName}</h1>
           <p>
             钉钉登录的新用户默认可以进 Jenkins，但<strong>看不到本项目</strong>。
-            管理员在此加人后，成员自动获得：查看、构建/取消、发布测试服（含 test / master→测试服）。
-            <strong>正式服发布仍仅 admin</strong>。
+            管理员在此加人后，成员自动获得：查看、构建/取消、发布测试环境（含 test 分支）。
+            <strong>生产环境发布仍仅 admin / 项目管理员</strong>。
           </p>
 
           <h2>当前成员</h2>

@@ -1,15 +1,15 @@
 // 正式环境（Production）统一发布审批与审计门禁。
 //
 // 所有项目（Go / PHP / Next.js / Python / Flutter / 独立流水线）共用本文件作为单一真相源：
-//   1. validateReleaseNote(cfg)：验证/构建/部署测试服前校验正式发布必填「发布说明」（非空非纯空白）
-//      并记录申请人（UserIdCause）与申请时间；测试服流程完全不受影响。
+//   1. validateReleaseNote(cfg)：验证/构建/部署测试环境前校验生产发布必填「发布说明」（非空非纯空白）
+//      并记录申请人（UserIdCause）与申请时间；测试环境流程完全不受影响。
 //   2. approvers()：全局 Administer 角色全部成员（含 admin / Mario / Frank 等）
 //      ∪ 当前任务匹配到的 ProdRelease 角色成员（项目管理员）∪ env.PROD_RELEASERS。
 //      按公司现有规则，不排除申请人本人。
 //   3. require(cfg)：审批弹窗展示项目、目标环境、发布版本、申请人、申请时间、发布说明；
 //      拒绝/取消/超时记录审计并中止，不得执行部署。
-//   4. assertApproved(cfg)：部署正式服前二次断言：
-//      禁止 Restart from Stage 直接从部署正式服重启跳过审批；
+//   4. assertApproved(cfg)：部署生产环境前二次断言：
+//      禁止 Restart from Stage 直接从部署生产重启跳过审批；
 //      必须存在 CD_PROD_APPROVED='true'、审批人 ID 与有效发布说明。
 //   5. recordResult(result, cfg)：记录发布结果到控制台、控制器持久 JSONL（prod-release-audit.jsonl）
 //      及（如在节点工作区内）归档产物 prod-release-audit.json。
@@ -68,8 +68,8 @@ def requesterInfo() {
 }
 
 /**
- * 正式发布申请前置校验（在验证 / 构建 / 部署测试服之前调用）。
- * 仅在正式发布轨道校验；测试服完全跳过。
+ * 生产发布申请前置校验（在验证 / 构建 / 部署测试环境之前调用）。
+ * 仅在生产发布轨道校验；测试环境完全跳过。
  */
 def validateReleaseNote(Map cfg = [:]) {
     def req = requesterInfo()
@@ -195,8 +195,11 @@ def require(Map cfg = [:]) {
     def branch = (cfg.branch ?: env.CD_BRANCH ?: '').toString()
     def version = (cfg.version ?: env.GIT_SHA ?: '').toString()
     def image = (cfg.image ?: env.CD_PROD_IMAGE ?: '').toString()
-    def okText = (cfg.ok ?: '发布正式服').toString()
+    def okText = (cfg.ok ?: '批准发布').toString()
     def timeoutHours = ((cfg.timeoutHours ?: 24) as int)
+    // 验收/演练用：prodApprovalMinutes 优先于小时数（日常任务不要配）
+    def timeoutMinutes = cfg.timeoutMinutes ? (cfg.timeoutMinutes as int) : 0
+    def timeoutLabel = timeoutMinutes > 0 ? "${timeoutMinutes} 分钟" : "${timeoutHours} 小时"
     def extraNotice = (cfg.extraNotice ?: '').toString().trim()
 
     // 兼容 Restart from Stage 或旧构建：审批前再次确保存在有效发布说明与申请人
@@ -223,7 +226,7 @@ def require(Map cfg = [:]) {
             releaseNote   : '',
             reason        : '审批前校验未找到有效的发布说明',
         ])
-        error('未找到有效的「发布说明」（为空或仅空白字符），不允许审批发布正式服。请重新提交正式发布申请并填写发布说明。')
+        error('未找到有效的「发布说明」（为空或仅空白字符），不允许批准发布。请重新提交生产发布申请并填写发布说明。')
     }
     env.CD_RELEASE_NOTE = note
 
@@ -244,7 +247,7 @@ def require(Map cfg = [:]) {
     if (extraNotice) {
         lines << extraNotice
     }
-    lines << '请确认测试服已验收；失败只回滚镜像，库表不自动回退。'
+    lines << (cfg.footer != null ? cfg.footer.toString() : '请确认测试环境已验收；失败只回滚镜像，库表不自动回退。')
     def msg = lines.join('\n')
 
     def inputArgs = [
@@ -258,11 +261,13 @@ def require(Map cfg = [:]) {
     }
 
     def res
+    def waitStart = System.currentTimeMillis()
     try {
-        res = timeout(time: timeoutHours, unit: 'HOURS') {
+        res = timeout(time: (timeoutMinutes > 0 ? timeoutMinutes : timeoutHours), unit: (timeoutMinutes > 0 ? 'MINUTES' : 'HOURS')) {
             input(inputArgs)
         }
     } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+        env.CD_APPROVAL_WAIT_SEC = ((System.currentTimeMillis() - waitStart).intdiv(1000L)).toString()
         def isTimeout = isTimeoutInterruption(e)
         def status = isTimeout ? 'TIMEOUT' : 'REJECTED'
         def aborter = interruptionUser(e)
@@ -281,16 +286,17 @@ def require(Map cfg = [:]) {
             version       : version,
             image         : image,
             releaseNote   : note,
-            reason        : isTimeout ? "审批超时（${timeoutHours} 小时）" : '审批被拒绝或取消',
+            reason        : isTimeout ? "审批超时（${timeoutLabel}）" : '审批被拒绝或取消',
         ])
         throw e
     }
 
+    env.CD_APPROVAL_WAIT_SEC = ((System.currentTimeMillis() - waitStart).intdiv(1000L)).toString()
     def approverId = (res instanceof Map ? res['PROD_APPROVER'] : res)?.toString()?.trim() ?: ''
     if (!approverId) {
         env.CD_PROD_APPROVED = 'false'
         env.CD_PROD_APPROVAL_STATUS = 'BLOCKED_NO_APPROVER_ID'
-        error('审批结果异常：未获取到审批人身份，禁止发布正式服。')
+        error('审批结果异常：未获取到审批人身份，禁止发布生产环境。')
     }
     if (!allowedList.contains(approverId)) {
         env.CD_PROD_APPROVED = 'false'
@@ -307,7 +313,7 @@ def require(Map cfg = [:]) {
             releaseNote   : note,
             reason        : "审批人 ${approverId} 不在允许名单内",
         ])
-        error("审批人 ${approverId} 不在管理员审批名单内，禁止发布正式服。")
+        error("审批人 ${approverId} 不在管理员审批名单内，禁止发布生产环境。")
     }
 
     def approverName = resolveUserDisplayName(approverId) ?: approverId
@@ -317,6 +323,11 @@ def require(Map cfg = [:]) {
     env.CD_PROD_APPROVER_ID = approverId
     env.CD_PROD_APPROVER = approverName
     env.CD_PROD_APPROVED_AT = approvedAt
+    // 审批绑定的对象：部署时比对，任何一项变了都要求重新审批
+    env.CD_APPROVED_SHA = version
+    env.CD_APPROVED_TARGET = target
+    env.CD_APPROVED_IMAGE = (env.CD_PROD_IMAGE ?: '').toString()
+    env.CD_APPROVED_DIGEST = (cfg.digest ?: env.CD_PROD_IMAGE_DIGEST ?: '').toString()
 
     appendAuditRecord([
         event         : 'APPROVED',
@@ -339,7 +350,7 @@ def require(Map cfg = [:]) {
 }
 
 /**
- * 部署正式服前的强制二次校验（防 Restart from Stage 跳过审批 / 绕过门禁）。
+ * 部署生产环境前的强制二次校验（防 Restart from Stage 跳过审批 / 绕过门禁）。
  */
 def assertApproved(Map cfg = [:]) {
     def deployStages = []
@@ -348,7 +359,7 @@ def assertApproved(Map cfg = [:]) {
     } else if (cfg.deployStage) {
         deployStages << cfg.deployStage.toString()
     } else {
-        deployStages << '部署正式服'
+        deployStages.addAll(['部署生产', '部署正式服', '结果校验'])  // 「部署正式服」是旧阶段名，兼容仍在重跑的旧构建
     }
 
     def restartedOrigin = restartOriginStage()
@@ -369,6 +380,36 @@ def assertApproved(Map cfg = [:]) {
 
     if (env.CD_PROD_APPROVED != 'true' || !(env.CD_PROD_APPROVER_ID ?: '').toString().trim()) {
         error('未通过管理员审批（缺少审批记录），禁止执行正式环境部署。')
+    }
+    // 审批绑定：sha / 生产目标 / 镜像（可得时含 digest）必须和审批时一致
+    def mismatch = []
+    if (cfg.sha && env.CD_APPROVED_SHA && cfg.sha.toString() != env.CD_APPROVED_SHA) {
+        mismatch << "sha 审批时 ${env.CD_APPROVED_SHA} 现在 ${cfg.sha}"
+    }
+    if (cfg.target && env.CD_APPROVED_TARGET && cfg.target.toString() != env.CD_APPROVED_TARGET) {
+        mismatch << "生产目标 审批时 ${env.CD_APPROVED_TARGET} 现在 ${cfg.target}"
+    }
+    if (cfg.image && env.CD_APPROVED_IMAGE && cfg.image.toString() != env.CD_APPROVED_IMAGE) {
+        mismatch << "镜像 审批时 ${env.CD_APPROVED_IMAGE} 现在 ${cfg.image}"
+    }
+    if (cfg.digest && env.CD_APPROVED_DIGEST && cfg.digest.toString() != env.CD_APPROVED_DIGEST) {
+        mismatch << "镜像 digest 审批时 ${env.CD_APPROVED_DIGEST} 现在 ${cfg.digest}"
+    }
+    if (mismatch) {
+        appendAuditRecord([
+            event         : 'BLOCKED_APPROVAL_MISMATCH',
+            approvalStatus: 'BLOCKED',
+            deployResult  : 'NOT_DEPLOYED',
+            project       : (cfg.project ?: env.JOB_BASE_NAME ?: env.JOB_NAME ?: '').toString(),
+            target        : (cfg.target ?: env.CD_PROD_TARGET ?: 'prod').toString(),
+            branch        : (cfg.branch ?: env.CD_BRANCH ?: '').toString(),
+            version       : (cfg.sha ?: env.GIT_SHA ?: '').toString(),
+            image         : (cfg.image ?: '').toString(),
+            imageDigest   : (cfg.digest ?: '').toString(),
+            releaseNote   : normalizeNote(env.CD_RELEASE_NOTE),
+            reason        : mismatch.join('；'),
+        ])
+        error("审批对象已变化（${mismatch.join('；')}），请重新审批。")
     }
     if (!isValidNote(env.CD_RELEASE_NOTE)) {
         error('缺少有效的「发布说明」，禁止执行正式环境部署。')
@@ -391,13 +432,16 @@ def recordResult(String result, Map cfg = [:]) {
         version       : (cfg.version ?: env.GIT_SHA ?: '').toString(),
         image         : (cfg.image ?: env.CD_PROD_IMAGE ?: '').toString(),
         releaseNote   : normalizeNote(env.CD_RELEASE_NOTE ?: params['RELEASE_NOTE']),
+        reason        : (cfg.reason ?: env.CD_STATUS ?: '').toString(),
     ])
+    env.CD_RESULT_RECORDED = 'true'
     if (cfg.archive == true && payload) {
         try {
             def json = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(payload))
             writeFile file: 'prod-release-audit.json', text: json
             archiveArtifacts artifacts: 'prod-release-audit.json', allowEmptyArchive: true
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            reportAuditFailure(3, t.getClass().simpleName)
         }
     }
 }
@@ -474,7 +518,7 @@ def resolveUserDisplayName(String id) {
 }
 
 @NonCPS
-def appendAuditRecord(Map data) {
+def buildAuditRecord(Map data) {
     def record = [
         timestamp     : nowCn(),
         event         : (data.event ?: '').toString(),
@@ -487,6 +531,8 @@ def appendAuditRecord(Map data) {
         branch        : (data.branch ?: '').toString(),
         version       : (data.version ?: '').toString(),
         image         : (data.image ?: '').toString(),
+        imageDigest   : (data.imageDigest ?: env.CD_APPROVED_DIGEST ?: env.CD_PROD_IMAGE_DIGEST ?: '').toString(),
+        prodTarget    : (data.target ?: '').toString(),
         requesterId   : (env.CD_REQUESTER_ID ?: '').toString(),
         requesterName : (env.CD_REQUESTER_NAME ?: env.STARTER ?: '').toString(),
         requestedAt   : (env.CD_REQUESTED_AT ?: '').toString(),
@@ -495,21 +541,79 @@ def appendAuditRecord(Map data) {
         approverId    : (env.CD_PROD_APPROVER_ID ?: '').toString(),
         approverName  : (env.CD_PROD_APPROVER ?: '').toString(),
         approvedAt    : (env.CD_PROD_APPROVED_AT ?: '').toString(),
+        approvalWaitSec: (env.CD_APPROVAL_WAIT_SEC ?: '').toString(),
         deployResult  : (data.deployResult ?: '').toString(),
         reason        : (data.reason ?: '').toString(),
     ]
+    return record
+}
+
+/**
+ * 追加一条审计记录。写三路，各自 try，互不影响（Issue #5）：
+ *   1 任务目录 prod-release-audit.jsonl   2 集中目录 /var/jenkins_home/audit/prod-release/   3 构建日志 PROD_RELEASE_AUDIT
+ * 第 1、2 路写失败：打印 PROD_AUDIT_WRITE_FAILED、构建标黄、钉钉发一次运维提醒；不改判部署结果，不抛异常。
+ * 第 3 路（构建归档）在 recordResult 里写，失败同样处理。
+ */
+def appendAuditRecord(Map data) {
+    def record = buildAuditRecord(data)
     def line = groovy.json.JsonOutput.toJson(record)
-    try {
-        echo "PROD_RELEASE_AUDIT ${line}"
-    } catch (Throwable ignored) {
+    echo "PROD_RELEASE_AUDIT ${line}"
+    def failures = writeAuditFiles(line)
+    for (def f : failures) {
+        reportAuditFailure(f.sink, f.err)
     }
+    return record
+}
+
+/** 审计写入失败：日志 + 标黄 + 钉钉（每个构建只发一次）。 */
+def reportAuditFailure(def sink, String err) {
+    echo "PROD_AUDIT_WRITE_FAILED build=${env.BUILD_URL ?: ''} sink=${sink} err=${err}"
+    try {
+        unstable("审计写入失败（sink=${sink}）")
+    } catch (Throwable ignored) {
+        currentBuild.result = currentBuild.result ?: 'UNSTABLE'
+    }
+    if (env.CD_AUDIT_ALERTED != 'true') {
+        env.CD_AUDIT_ALERTED = 'true'
+        try {
+            cdNotify('auditFailed', [credentialId: env.CD_DINGTALK_CREDENTIAL ?: '', project: (env.JOB_BASE_NAME ?: ''), sink: sink.toString(), err: err])
+        } catch (Throwable t) {
+            echo "PROD_AUDIT_ALERT_FAILED err=${t.getClass().simpleName}"
+        }
+    }
+}
+
+/** 写第 1、2 路文件，返回失败列表 [[sink:1, err:'IOException'], ...]；全部成功返回 []。 */
+@NonCPS
+def writeAuditFiles(String line) {
+    def failures = []
     try {
         def job = currentBuild.rawBuild.parent
         def f = new File(job.rootDir, 'prod-release-audit.jsonl')
         synchronized (f.canonicalPath.intern()) {
             f.append(line + '\n', 'UTF-8')
         }
-    } catch (Throwable ignored) {
+    } catch (Throwable t) {
+        failures << [sink: 1, err: t.getClass().simpleName]
     }
-    return record
+    try {
+        def dir = new File(auditCentralDir())
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException('mkdirs failed')
+        }
+        def name = (env.JOB_NAME ?: 'unknown').toString().replaceAll(/[^0-9A-Za-z._-]/, '_')
+        def f2 = new File(dir, name + '.jsonl')
+        synchronized (f2.canonicalPath.intern()) {
+            f2.append(line + '\n', 'UTF-8')
+        }
+    } catch (Throwable t) {
+        failures << [sink: 2, err: t.getClass().simpleName]
+    }
+    return failures
+}
+
+/** 集中审计目录；可用环境变量 CD_AUDIT_DIR 覆盖（验收时用来模拟不可写）。 */
+@NonCPS
+def auditCentralDir() {
+    return (env.CD_AUDIT_DIR ?: '/var/jenkins_home/audit/prod-release').toString()
 }

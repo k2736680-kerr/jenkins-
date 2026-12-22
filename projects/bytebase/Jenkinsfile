@@ -1,0 +1,14 @@
+@Library('jenkins-library@master') _
+
+composeStackPipeline(
+    projectName   : 'bytebase',
+    host          : '10.0.30.155',
+    sshUser       : 'hadoop',
+    sshCredential : 'martech-test-ssh',
+    source        : [repo: 'https://github.com/Ad-Quanta/bytebase.git', branch: 'main'],
+    images        : [[var: 'BYTEBASE_IMAGE', repo: 'moyoung-cn-guangzhou.cr.volces.com/service/bytebase',
+                      dockerfile: 'docker/Dockerfile', buildArgs: [VERSION: '{sha}', GIT_COMMIT: '{sha}']]],
+    composeFile   : 'docker/docker-compose.yaml',
+    envFile       : true,
+    timeoutMinutes: 90,
+)

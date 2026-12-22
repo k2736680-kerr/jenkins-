@@ -1,0 +1,27 @@
+@Library('jenkins-library@master') _
+
+properties([parameters(flutterParams(testBranch: 'test', prodBranch: 'master'))])
+
+flutterAndroidPipeline(
+    projectName        : 'auro-talk',
+    repo               : 'https://github.com/Ad-Quanta/auro-talk-app.git',
+    credentialsId      : 'github-token',
+    testBranch         : 'test',
+    prodBranch         : 'master',
+    enableProd         : true,
+    autoMergePr        : true,
+    prMergeMethod      : 'merge',
+
+    packageName        : 'com.moyoung.auro.talk',
+    dartDefines        : ['ADS_ENABLED=true'],
+    buildApk           : false,
+
+    // 存放在 app-products/auro-talk/ 文件夹下的凭据 ID
+    keystoreCred       : 'app-auro-talk-android-jks',
+    storePassCred      : 'app-auro-talk-android-store-pass',
+    keyPassCred        : 'app-auro-talk-android-key-pass',
+    keyAlias           : 'yourapp',
+    playServiceAccCred : 'app-auro-talk-play-json',
+
+    dingtalkCredential : 'dingtalk-webhook',
+)

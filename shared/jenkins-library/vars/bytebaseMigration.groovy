@@ -89,7 +89,7 @@ def call(String app, String track) {
 
 String approvalNotice() {
     def notice = (env.CD_MIGRATION_HAS_CHANGE == 'true')
-        ? "⚠️ 数据库变更：${env.CD_MIGRATION_SUMMARY}\n查看 SQL 预演与测试服结果：${env.CD_MIGRATION_URL ?: env.BUILD_URL + 'console'}"
+        ? "⚠️ 数据库变更：${env.CD_MIGRATION_SUMMARY}\n查看 SQL 预演与测试环境结果：${env.CD_MIGRATION_URL ?: env.BUILD_URL + 'console'}"
         : "数据库变更：${env.CD_MIGRATION_SUMMARY ?: '无'}"
     if (env.CD_BYTEBASE_PLAN_URL) {
         notice += "\nBytebase Plan：${env.CD_BYTEBASE_PLAN_URL}"

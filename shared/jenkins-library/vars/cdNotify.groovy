@@ -8,16 +8,15 @@
  *
  * 依赖的 env（各流水线已统一设置）：
  *   CD_BRANCH / CD_TRACK(test|prod) / CD_ENV_LABEL(测试|正式分支|正式) / CD_VERIFY_OK / CD_TEST_DEPLOYED
- *   GIT_SHA / GIT_SUBJECT / GIT_AUTHOR / GIT_MERGER / CD_PROD_APPROVER / STARTER / CD_PR_NUMBER
+ *   GIT_SHA / GIT_SUBJECT / GIT_AUTHOR / GIT_MERGER / CD_PROD_APPROVER / STARTER
  *
  * 事件：
- *   testAuto      测服轨道 → 测试服已部署（人手动点发布）
- *   prPending     PR → 正式分支，验证通过，待点「发布到测试服」（args.prodBranch）
- *   testDeployed  正式分支 → 测试服部署成功，待发正式服
- *   prodDeployed  正式分支 → 正式服部署成功（配了 backup 时一并汇报备用服）
+ *   testAuto      测试发布 → 测试环境已部署
+ *   testDeployed  生产发布 → 测试环境部署成功，待发布审批
+ *   prodDeployed  生产发布 → 生产环境部署成功（配了 backup 时一并汇报备用服）
  *   failure       任一阶段失败
  *   aborted       取消
- *   mergeFailed   PR 合并失败（args.prNumber / args.prodBranch / args.reason）
+ *   auditFailed   审计写入失败运维提醒（args.sink / args.err），不影响发布结果
  */
 def call(String event, Map args = [:]) {
     def branch = txt(env.CD_BRANCH) ?: txt(env.GIT_BRANCH_NAME)
@@ -49,23 +48,11 @@ def call(String event, Map args = [:]) {
             }
             card = [
                 result  : 'success',
-                envName : "${branch}→测试服",
-                headline: "【${branch} → 测试服】已部署",
+                envName : "${branch}→测试环境",
+                headline: "【${branch} → 测试环境】已部署",
                 who     : author ?: '未知',
                 whoLabel: '写代码',
                 rows    : autoRows,
-            ]
-            break
-        case 'prPending':
-            def pb = txt(args.prodBranch) ?: 'master'
-            card = [
-                result  : 'success',
-                envName : "PR→${pb}·待测发",
-                headline: "【PR → ${pb}】验证通过，待点「发布到测试服」",
-                who     : author ?: '未知',
-                whoLabel: '写代码',
-                rows    : [['PR', "#${txt(env.CD_PR_NUMBER)}"], ['版本', sha], ['说明', subject]],
-                tip     : '点 Jenkins「发布到测试服」后才会合并并部署。',
             ]
             break
         case 'testDeployed':
@@ -81,12 +68,12 @@ def call(String event, Map args = [:]) {
             }
             card = [
                 result  : 'success',
-                envName : "${branch}→测试服·待正式",
-                headline: "【${branch} → 测试服】部署成功，待管理员审批正式服",
+                envName : "${branch}→测试环境·待审批",
+                headline: "【${branch} → 测试环境】部署成功，待发布审批",
                 who     : merger ?: (author ?: '未知'),
                 whoLabel: merger ? '合分支' : '写代码',
                 rows    : tdRows,
-                tip     : '验收通过后，由管理员到 Jenkins 查看发布说明并审批「发布正式服」。',
+                tip     : '验收通过后，由管理员到 Jenkins 查看发布说明，在「发布审批」中批准。',
             ]
             break
         case 'prodDeployed':
@@ -107,15 +94,28 @@ def call(String event, Map args = [:]) {
             if (backupTarget) {
                 rows << ['备用服', backupOk ? "成功（${backupTarget}）" : "失败（${backupTarget}，待补发）"]
             }
+            if (env.CD_BACKUP_ONLY == 'true') {
+                // 只发备用服：生产环境没动，文案里不能出现「生产环境已发布」
+                card = [
+                    result  : backupFailed ? 'fail' : 'success',
+                    envName : "${branch}→备用服",
+                    headline: backupFailed ? "【${branch} → 备用服】部署失败，生产环境未动" : "【${branch} → 备用服】部署成功，生产环境未动",
+                    who     : txt(env.STARTER) ?: '未知',
+                    whoLabel: '发起人',
+                    rows    : [['版本', sha], ['备用服', backupOk ? "成功（${backupTarget}）" : "失败（${backupTarget}，待补发）"]],
+                    tip     : backupFailed ? '请排查备用服后重新「只发备用服」。' : '',
+                ]
+                break
+            }
             card = [
                 result  : backupFailed ? 'fail' : 'success',
-                envName : backupTarget ? "${branch}→正式服+备用" : "${branch}→正式服",
-                headline: backupFailed ? "【${branch} → 正式服】成功，备用服失败" :
-                          (backupTarget ? "【${branch} → 正式服 + 备用服】部署成功" : "【${branch} → 正式服】部署成功"),
+                envName : backupTarget ? "${branch}→生产环境+备用" : "${branch}→生产环境",
+                headline: backupFailed ? "【${branch} → 生产环境】成功，备用服失败" :
+                          (backupTarget ? "【${branch} → 生产环境 + 备用服】部署成功" : "【${branch} → 生产环境】部署成功"),
                 who     : approver ?: '未知',
                 whoLabel: '审批人',
                 rows    : rows,
-                tip     : backupFailed ? '正式已上线；备用服失败，请人工补发。' : '',
+                tip     : backupFailed ? '生产环境已上线；备用服失败，请人工补发。' : '',
             ]
             break
         case 'failure':
@@ -124,11 +124,11 @@ def call(String event, Map args = [:]) {
             def envName
             def headline
             if (label == '正式') {
-                envName = "${branch}→正式服"
-                headline = "【${branch} → 正式服】部署失败"
+                envName = "${branch}→生产环境"
+                headline = "【${branch} → 生产环境】部署失败"
             } else if (verified) {
-                envName = track == 'prod' ? "${branch}→测试服·待正式" : "${branch}→测试服"
-                headline = "【${branch} → 测试服】部署失败"
+                envName = track == 'prod' ? "${branch}→测试环境·待审批" : "${branch}→测试环境"
+                headline = "【${branch} → 测试环境】部署失败"
             } else {
                 envName = branch ? "${branch}·验证" : '验证'
                 headline = '验证失败，还没有部署'
@@ -157,12 +157,12 @@ def call(String event, Map args = [:]) {
             break
         case 'aborted':
             def approvalStatus = txt(env.CD_PROD_APPROVAL_STATUS)
-            def phase = env.CD_TEST_DEPLOYED == 'true' ? '正式发布审批' : (track == 'prod' ? '正式轨道部署' : '测试服部署')
-            def envName = txt(env.CD_ENV_LABEL) == '正式' ? "${branch}→正式服" : (track == 'prod' ? "${branch}→测试服·待正式" : "${branch}→测试服")
+            def phase = env.CD_TEST_DEPLOYED == 'true' ? '发布审批' : (track == 'prod' ? '生产发布的测试部署' : '测试环境部署')
+            def envName = txt(env.CD_ENV_LABEL) == '正式' ? "${branch}→生产环境" : (track == 'prod' ? "${branch}→测试环境·待审批" : "${branch}→测试环境")
             def abortHeadline = approvalStatus == 'REJECTED'
-                ? "已拒绝/取消正式审批【${branch ?: track}】，未发布"
+                ? "发布审批被拒绝/取消【${branch ?: track}】，未发布"
                 : (approvalStatus == 'TIMEOUT'
-                    ? "正式审批已超时【${branch ?: track}】，未发布"
+                    ? "发布审批已超时【${branch ?: track}】，未发布"
                     : "已取消【${branch ?: track}】，停在${phase}")
             def abortRows = [['合分支', merger], ['写代码', author], ['版本', sha], ['说明', subject]]
             if (track == 'prod' && requester) {
@@ -183,16 +183,15 @@ def call(String event, Map args = [:]) {
                 rows    : abortRows,
             ]
             break
-        case 'mergeFailed':
-            def pb = txt(args.prodBranch) ?: 'master'
+        case 'auditFailed':
             card = [
-                result  : 'fail',
-                envName : '合并',
-                headline: "合并到 ${pb} 失败，未部署",
-                who     : txt(env.CD_TEST_APPROVER) ?: '未知',
-                whoLabel: '测发审批人',
-                rows    : [['PR', "#${txt(args.prNumber)}"], ['分支', pb], ['原因', txt(args.reason) ?: 'unknown'], ['版本', sha]],
-                tip     : '请到 GitHub 看 PR 是否有冲突，处理后可重新构建。',
+                result  : 'info',
+                envName : '审计告警',
+                headline: '生产发布审计写入失败，发布结果不受影响',
+                who     : txt(env.STARTER) ?: '未知',
+                whoLabel: '发起人',
+                rows    : [['版本', sha], ['失败位置', "sink=${txt(args.sink)}"], ['错误', txt(args.err)], ['构建', txt(env.BUILD_URL)]],
+                tip     : '请运维检查 /var/jenkins_home/audit 与任务目录磁盘权限。',
             ]
             break
         default:

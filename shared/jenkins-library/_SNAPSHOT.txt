@@ -1,6 +1,7 @@
 155 共享库 mirror 的只读快照。执行来源是线上 mirror，不是本目录。
-来源：155 容器内 /var/jenkins_home/jenkins-library-mirror（宿主 /data/volumes/jenkins/jenkins-library-mirror），分支 master
-快照时间：2026-12-19
-快照提交：7627a9f refactor(cd): simplify prod approval dialog prompt
-另：`feat/flutter-cd` 分支同步提交（GitHub `origin/feat/flutter-cd`）：4e9e2cb feat(flutter): unify prod approval gate, required release note, and audit trail
-回退标签（mirror）：pre-prod-approval-20261219T061642Z → ec430ff ；pre-prod-approval-flutter-20261219T061642Z → 57bc379
+来源：155 容器内 /var/jenkins_home/jenkins-library-mirror（宿主 /data/volumes/jenkins/jenkins-library-mirror）
+分支：feat/platform-unify（统一重构，已在 mirror 里，尚未合入 master；正式切换后本快照改为 master）
+快照时间：2026-12-22
+快照提交：581482b gate: 审计记录增加 approvalWaitSec
+线上 master 仍是：7627a9f；feat/flutter-cd：4e9e2cb（切换前 Flutter 任务继续用它）
+回退标签（mirror）：切换窗口开始时再打，格式 pre-unify-<时间戳>

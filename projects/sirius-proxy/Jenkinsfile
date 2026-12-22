@@ -1,15 +1,10 @@
-// Jenkins 任务 biz-products/sirius/sirius-proxy 的流水线脚本快照（2026-12-10 从 155 读取，已适配备用服）。改线上以 Jenkins 为准。
 @Library('jenkins-library@master') _
-
-properties([parameters(goParams(testBranch: 'test', prodBranch: 'main'))])
 
 goCdPipeline(
     projectName         : 'sirius-proxy',
     repo                : 'git@codeup.aliyun.com:5f53a99c6207a1a8b17fadc3/moyoung/sirius-proxy.git',
     credentialsId       : 'git-mario',
-    testBranch          : 'test',
     prodBranch          : 'main',
-    requireAiReview     : false,
 
     testCmd             : 'make ci',
     checkMigrations     : false,
@@ -17,24 +12,18 @@ goCdPipeline(
         GOPROXY     : 'https://goproxy.cn,direct',
         GOTOOLCHAIN : 'auto',
     ],
-    dingtalkCredential  : 'dingtalk-webhook',
-    registryCredential  : 'volcengine-registry',
-
-    imageRepo           : 'moyoung-cn-guangzhou.cr.volces.com/service/sirius-proxy',
     build               : [
         dockerfile            : 'Dockerfile',
         goImageFromDockerfile : true,
         entry                 : 'sirius-proxy',
     ],
 
-    test                : [ target: 'test-214', host: '10.0.80.214', sshCredential: 'vega-test-ssh',
-                            sshUser: 'deploy', publishPort: '8083', platform: 'linux/amd64' ],
-    prod                : [ target: 'prod-5',  host: '10.0.10.5',  sshCredential: 'prod-deploy-ssh',
-                            publishPort: '8083', platform: 'linux/arm64' ],
-    backup              : [ target: 'backup-mini', host: '113.105.118.50',
-                            sshPort: '22000', sshUser: 'mario', sshCredential: 'prod-deploy-ssh',
+    test                : [ target: 'test-214', publishPort: '8083',],
+    prod                : [ target: 'prod-5',
+                            publishPort: '8083',],
+    backup              : [ target: 'backup-mini',
                             stackDir: '/Users/mario/docker/sirius-proxy',
-                            publishPort: '8083', platform: 'linux/arm64' ],
+                            publishPort: '8083',],
 
     deploy              : [
         containerPort : '8083',

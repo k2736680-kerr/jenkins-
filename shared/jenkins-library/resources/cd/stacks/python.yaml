@@ -1,0 +1,5 @@
+# python 栈默认值。项目 Jenkinsfile 写了同名字段则以项目为准。
+prodBranch: master
+testBranch: test
+enableProd: true
+notify: true

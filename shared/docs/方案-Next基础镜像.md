@@ -52,7 +52,7 @@ moy-requestly-deps:native-<lock12>-r1-arm64
 
 - `<lock12>` = `sha256sum package-lock.json` 的前 12 位。2026-12-07 `main` `820d053` 上是 `71a56383e6cc`（全长写在镜像里的 `/etc/moyoung-lockfile.sha256`，用来核对，不靠这 12 位防冲突）。
 - `build-…-amd64` **只有 amd64**。`next build` / `prisma generate` 固定在构建机架构（worker 都是 amd64），和现 Dockerfile 的 `--platform=$BUILDPLATFORM` 一样。
-- `native-…` 两个架构都要。正式服 arm64 的 `better-sqlite3` / `sharp` / `@prisma/engines` 在这张镜像里已经编好，每天的正式构建只拉，不再 qemu 里 `npm ci`。
+- `native-…` 两个架构都要。生产环境 arm64 的 `better-sqlite3` / `sharp` / `@prisma/engines` 在这张镜像里已经编好，每天的正式构建只拉，不再 qemu 里 `npm ci`。
 
 第一次推之前：若火山仓不会在 push 时自动建库，先在 `service` 下建 `node-build`、`node-runtime`、`<项目>-deps`。
 
@@ -163,5 +163,5 @@ arm64 的 native deps 仍然慢，但**每个 lockfile 只烤一次**，不是�
 
 - 没有 `docker push` 这些镜像（脚本默认不推）。
 - 没有改 `mario-moyoung/moy-requestly`。本机 GitHub 钥匙是 kerr 的，仓库是私有的，`gh` 没登录；kerr 的 Jenkins API 开不了脚本控制台，不能导出 `git-mario`。不拿 admin、不读磁盘上的凭据。
-- 没有改线上任务，没有点「发布正式服」。
+- 没有改线上任务，没有点「批准发布」。
 - 共享库快照没改。线上已经会把 `deploy.buildArgs` 传给 buildx，也会读 `ARG NODE_IMAGE=`。

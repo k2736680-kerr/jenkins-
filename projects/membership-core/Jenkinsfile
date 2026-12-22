@@ -1,22 +1,12 @@
 @Library('jenkins-library@master') _
 
-properties([parameters(goParams(testBranch: 'test', prodBranch: 'master'))])
-
 goCdPipeline(
     projectName       : 'membership-core',
     repo              : 'https://github.com/Ad-Quanta/membership-core.git',
-    credentialsId     : 'github-token',
-    testBranch        : 'test',
-    prodBranch        : 'master',
-    enableProd        : true,
-    requireAiReview   : false,
 
     image             : 'golang:1.26.10-alpine',
     testCmd           : 'go test -count=1 ./...',
     env               : [GOPROXY: 'https://goproxy.cn,direct'],
-
-    registryCredential: 'volcengine-registry',
-    dingtalkCredential: 'dingtalk-webhook',
     imageRepo         : 'moyoung-cn-guangzhou.cr.volces.com/ad_products/membership-core',
 
     build             : [
@@ -27,19 +17,10 @@ goCdPipeline(
     ],
     test              : [
         target       : 'test-214',
-        host         : '10.0.80.214',
-        sshUser      : 'deploy',
-        sshCredential: 'vega-test-ssh',
-        platform     : 'linux/amd64',
         publishPort  : '18091',
     ],
     prod              : [
         target       : 'prod-200',
-        host         : '10.0.10.200',
-        sshPort      : '22',
-        sshUser      : 'deploy',
-        sshCredential: 'prod-deploy-ssh',
-        platform     : 'linux/amd64',
         publishPort  : '8083',
     ],
     deploy            : [

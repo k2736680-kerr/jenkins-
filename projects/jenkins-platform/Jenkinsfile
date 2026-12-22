@@ -1,7 +1,7 @@
 // Jenkins 自身管控与定制更新流水线（在 build worker 节点打包，经人工审批后更新 155）
 @Library('jenkins-library@master') _
 
-properties([parameters(goParams(testBranch: 'test', prodBranch: 'main'))])
+properties([parameters(cdParams(stack: 'go', testBranch: 'test', prodBranch: 'main', backup: false))])
 
 def PROJECT_NAME = 'jenkins-platform'
 def IMAGE_REPO = 'moyoung-cn-guangzhou.cr.volces.com/service/jenkins-platform'
@@ -21,7 +21,7 @@ if (envChoice == 'prod' && reqBranch != 'main') {
     error("正式更新只能发布 main 分支（当前选择: ${reqBranch}）")
 }
 if (envChoice == 'test' && reqBranch == 'main') {
-    error('测试构建禁止直接选 main，请选择非主分支；更新线上 155 请选正式服')
+    error('测试构建禁止直接选 main，请选择非主分支；更新线上 155 请选生产环境')
 }
 
 node('build') {
@@ -132,14 +132,14 @@ node('build') {
             }
 
             if (envChoice == 'prod') {
-                stage('审批正式服') {
+                stage('发布审批') {
                     prodApprovalGate.require(
                         project     : PROJECT_NAME,
                         target      : env.CD_PROD_TARGET,
                         branch      : reqBranch,
                         version     : sha7,
                         image       : imageTag,
-                        ok          : '发布正式服',
+                        ok          : '批准发布',
                         timeoutHours: 8,
                         extraNotice : '将自动备份后异步重启 155 Jenkins 容器；拒绝或取消不会更新。',
                     )
@@ -174,18 +174,18 @@ EOF
                 prodApprovalGate.recordResult('SUCCESS', [project: PROJECT_NAME, archive: true])
                 cdNotify('prodDeployed', [credentialId: DINGTALK_CRED, project: PROJECT_NAME])
             } else {
-                echo "测试环境已完成插件编译与镜像验证：${imageTag}（未配置独立测试服，不重启线上 155）"
+                echo "测试环境已完成插件编译与镜像验证：${imageTag}（未配置独立测试环境，不重启线上 155）"
                 def atWho = (env.GIT_AUTHOR && env.GIT_AUTHOR_IS_BOT != 'true') ? env.GIT_AUTHOR : env.STARTER
                 dingCard([
                     credentialId: DINGTALK_CRED,
                     project     : PROJECT_NAME,
                     result      : 'success',
                     envName     : "${reqBranch}→镜像验证",
-                    headline    : "【${reqBranch}】插件编译与镜像打包完成（未部署测试服）",
+                    headline    : "【${reqBranch}】插件编译与镜像打包完成（未部署测试环境）",
                     whoLabel    : '写代码',
                     who         : env.GIT_AUTHOR ?: env.STARTER,
                     rows        : [['点构建', env.STARTER], ['版本', sha7], ['镜像', imageTag], ['说明', env.GIT_SUBJECT]],
-                    tip         : '如需在独立测试服预览界面，可另配测试 Jenkins 实例；确认无误后选正式服（main）发布到 155。',
+                    tip         : '如需在独立测试环境预览界面，可另配测试 Jenkins 实例；确认无误后选生产环境（main）发布到 155。',
                     atKeys      : atWho ? [atWho] : [],
                 ])
             }

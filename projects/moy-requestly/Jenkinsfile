@@ -1,28 +1,10 @@
-// Jenkins 任务 biz-products/moy-requestly 的流水线脚本快照（2026-12-10 从 155 读取，已适配备用服）。改线上以 Jenkins 为准。
 @Library('jenkins-library@master') _
-
-properties([parameters(nextjsParams(testBranch: 'test', prodBranch: 'main'))])
 
 nextjsCdPipeline(
     projectName       : 'moy-requestly',
     repo              : 'git@github.com:mario-moyoung/moy-requestly.git',
     credentialsId     : 'git-mario',
-    testBranch        : 'test',
-    prodBranch        : 'main',
-    enableProd        : true,
-    requireAiReview   : false,
-    notify            : true,
     timeoutMinutes    : 120,
-
-    imageRepo         : 'moyoung-cn-guangzhou.cr.volces.com/service/moy-requestly',
-    registryCredential: 'volcengine-registry',
-    dingtalkCredential: 'dingtalk-webhook',
-
-    // 基础镜像还没推进仓，线上任务不要加 buildArgs。说明：shared/docs/方案-Next基础镜像.md
-    // 测服 amd64、正式 arm64，一份 buildArgs 两边共用，不能把 NODE_*_IMAGE 钉成某一个架构。
-    // 标签写在业务仓 Dockerfile（${TARGETARCH}）。只有「这次只打一个架构」才临时加，例如：
-    //   buildArgs: [NODE_BUILD_IMAGE: 'moyoung-cn-guangzhou.cr.volces.com/service/node-build:26-bookworm-r1-amd64'],
-    // CI 改用烤好的编译镜像时加：image: '…/node-build:26-bookworm-r1-amd64'
 
     deploy            : [
         composeFile  : 'docker/docker-compose.yaml',
@@ -35,30 +17,17 @@ nextjsCdPipeline(
 
     test              : [
         target       : 'test-214',
-        host         : '10.0.80.214',
-        sshCredential: 'vega-test-ssh',
-        sshUser      : 'deploy',
-        platform     : 'linux/amd64',
         publishPort  : '18007',
     ],
     prod              : [
         target       : 'prod-5',
-        host         : '10.0.10.5',
-        sshCredential: 'prod-deploy-ssh',
-        sshUser      : 'deploy',
-        platform     : 'linux/arm64',
         publishPort  : '18007',
         migrate      : false,
     ],
     backup            : [
         target       : 'backup-mini',
-        host         : '113.105.118.50',
-        sshPort      : '22000',
-        sshCredential: 'prod-deploy-ssh',
-        sshUser      : 'mario',
         stackDir     : '/Users/mario/docker/moy-requestly',
         volumeRoot   : '/Users/mario/docker/moy-requestly/volume',
-        platform     : 'linux/arm64',
         publishPort  : '60007',
         migrate      : false,
     ],

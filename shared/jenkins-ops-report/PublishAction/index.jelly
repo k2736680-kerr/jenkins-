@@ -10,7 +10,7 @@
         </j:when>
         <j:otherwise>
           <h1>Pipeline ${it.job.displayName}</h1>
-          <p>先选环境，再选分支，点「发布」后才会跑 CI/CD。推代码不会自动部署。</p>
+          <p>先选发布环境，再选分支，点「发布」后才会跑 CI/CD。推代码不会自动部署。</p>
           <j:set var="meta" value="${it.publishMeta}"/>
           <j:if test="${empty(meta.repo)}">
             <div class="warning" style="margin:12px 0;padding:8px;border:1px solid #f0ad4e;background:#fcf8e3">
@@ -18,18 +18,18 @@
             </div>
           </j:if>
           <f:form method="post" action="run" name="publish">
-            <f:entry title="环境">
+            <f:entry title="发布环境">
               <label style="margin-right:16px">
-                <input type="radio" name="env" value="test" checked="true" id="pub-env-test"/> 测试服
+                <input type="radio" name="env" value="test" checked="true" id="pub-env-test"/> 测试环境
               </label>
               <j:if test="${it.enableProd}">
                 <label>
-                  <input type="radio" name="env" value="prod" id="pub-env-prod"/> 正式服
-                  <span class="help-inline">（先部署测试服，需填写发布说明并经全局/项目管理员审批「发布正式服」）</span>
+                  <input type="radio" name="env" value="prod" id="pub-env-prod"/> 生产环境
+                  <span class="help-inline">（先部署测试环境，需填写发布说明并经管理员发布审批）</span>
                 </label>
               </j:if>
             </f:entry>
-            <f:entry title="分支">
+            <f:entry title="发布分支">
               <select name="branch" id="pub-branch" class="jenkins-select__input" style="min-width:280px"
                       data-prod-branch="${it.prodBranch}">
                 <j:forEach var="b" items="${it.testBranches}">
@@ -37,22 +37,36 @@
                 </j:forEach>
               </select>
               <div class="help-inline" id="pub-branch-help">
-                测试服可选任意非主分支（已排除 <code>${it.prodBranch}</code>）。正式服固定主分支。
+                测试环境可选任意非主分支（已排除 <code>${it.prodBranch}</code>）。生产环境固定主分支。
               </div>
             </f:entry>
             <div id="pub-release-note-row" style="display:none">
               <f:entry title="发布说明 *">
                 <textarea name="releaseNote" id="pub-release-note" rows="5"
                           class="jenkins-input" style="width:100%;max-width:640px;resize:vertical"
-                          placeholder="正式发布必填：请说明本次发布的功能变更、修复内容、影响范围及必要风险（不得为空或仅空白字符）"></textarea>
+                          placeholder="生产环境必填：请说明本次发布的功能变更、修复内容、影响范围及必要风险（不得为空或仅空白字符）"></textarea>
                 <div class="help-inline">
-                  提交正式服发布申请时必填，将在管理员审批弹窗、钉钉通知和发布审计记录中展示。
+                  生产环境发布时必填，将在发布审批弹窗、钉钉通知和发布审计记录中展示。
                 </div>
                 <div id="pub-release-note-error" style="display:none;color:#d93025;margin-top:6px;font-weight:500">
-                  正式环境发布必须填写有效的「发布说明」（不得为空或仅包含空白字符）。
+                  生产环境发布必须填写有效的「发布说明」（不得为空或仅包含空白字符）。
                 </div>
+                <div id="pub-branch-error" style="display:none;color:#d93025;margin-top:6px;font-weight:500">请选择发布分支。</div>
               </f:entry>
             </div>
+            <j:set var="advParams" value="${it.advancedParams}"/>
+            <j:if test="${it.canAdvanced() and !advParams.isEmpty()}">
+              <f:entry title="高级选项">
+                <details>
+                  <summary style="cursor:pointer">运维用，日常发布不需要（仅管理员 / 项目管理员可见）</summary>
+                  <div style="margin-top:8px">
+                    <j:forEach var="adv" items="${advParams.entrySet()}">
+                      <div><label><input type="checkbox" name="${adv.key}" value="true"/> ${adv.value}</label></div>
+                    </j:forEach>
+                  </div>
+                </details>
+              </f:entry>
+            </j:if>
             <f:entry>
               <div style="margin-top:16px">
                 <button type="submit" class="jenkins-button jenkins-button--primary">发布</button>
@@ -85,7 +99,7 @@
                   o.selected = true;
                   testSelect.add(o);
                   document.getElementById('pub-branch-help').textContent =
-                    '正式服分支固定为 ' + prodBranch + '，流程：填写发布说明 → 先部署测试服 → 管理员审批 → 正式服。';
+                    '生产环境分支固定为 ' + prodBranch + '，流程：填写发布说明 → 部署测试环境 → 发布审批 → 部署生产环境。';
                   if (noteRow) noteRow.style.display = '';
                   if (noteInput) noteInput.setAttribute('required', 'required');
                 } else {
@@ -96,7 +110,7 @@
                     testSelect.add(opt);
                   }
                   document.getElementById('pub-branch-help').textContent =
-                    '测试服可选任意非主分支（已排除 ' + prodBranch + '）。';
+                    '测试环境可选任意非主分支（已排除 ' + prodBranch + '）。';
                   if (noteRow) noteRow.style.display = 'none';
                   if (noteInput) noteInput.removeAttribute('required');
                   if (noteError) noteError.style.display = 'none';
@@ -115,6 +129,13 @@
               }
               if (form) {
                 form.addEventListener('submit', function (ev) {
+                  var branchError = document.getElementById('pub-branch-error');
+                  if (!testSelect.value || !/^[A-Za-z0-9._\/-]+$/.test(testSelect.value) || testSelect.value.indexOf('..') >= 0) {
+                    ev.preventDefault();
+                    if (branchError) branchError.style.display = '';
+                    return false;
+                  }
+                  if (branchError) branchError.style.display = 'none';
                   if (currentEnv() === 'prod') {
                     var val = noteInput ? noteInput.value.replace(/[\s\u3000]+/g, '') : '';
                     if (!val) {
@@ -156,10 +177,10 @@
             .prod-audit-note .plain-note { color: var(--text-color-secondary, #555); line-height: 1.45; word-break: break-word; }
             .prod-audit-sub { font-size: 12px; color: var(--text-color-secondary, #6b7280); margin-left: 4px; white-space: nowrap; }
           </style>
-          <h2 style="margin-top:28px;font-size:16px">正式发布审计记录（最近 20 次）</h2>
+          <h2 style="margin-top:28px;font-size:16px">生产发布审计记录（最近 20 次）</h2>
           <j:choose>
             <j:when test="${auditRows.isEmpty()}">
-              <p>暂无正式发布审计记录。</p>
+              <p>暂无生产发布审计记录。</p>
             </j:when>
             <j:otherwise>
               <div class="prod-audit-wrap">
@@ -171,7 +192,7 @@
                       <th>版本</th>
                       <th>申请人</th>
                       <th>发布说明</th>
-                      <th>审批</th>
+                      <th>发布审批</th>
                       <th>结果</th>
                     </tr>
                   </thead>
@@ -208,6 +229,9 @@
                           <span class="prod-audit-badge" style="color:${a.approvalColor};background:${a.approvalBg}">${a.approvalLabel}</span>
                           <j:if test="${!empty(a.approver)}">
                             <span class="prod-audit-sub">${a.approver}</span>
+                          </j:if>
+                          <j:if test="${!empty(a.waitText)}">
+                            <span class="prod-audit-sub">等待 ${a.waitText}</span>
                           </j:if>
                         </td>
                         <td class="nowrap" title="${a.reason}">

@@ -1,0 +1,14 @@
+# 公司级默认：所有 CD 项目共用。项目 Jenkinsfile 里写了同名字段则以项目为准。
+# 合并顺序：company → stacks/<栈>.yaml → targets.yaml（env.target）→ 项目 Jenkinsfile，后者覆盖前者。
+credentialsId: github-token          # 业务仓拉代码
+registryCredential: volcengine-registry
+dingtalkCredential: dingtalk-webhook
+timeoutMinutes: 40                   # 构建验证阶段
+deployTimeoutMinutes: 45             # 部署阶段
+keepBuilds: 20                       # 保留构建次数
+prodApprovalHours: 24
+testApprovalHours: 8
+# 镜像仓地区；imageRepo 默认 <仓库>/service/<projectName>，测试和生产不同地区时自动分两个仓
+regions:
+  cn: moyoung-cn-guangzhou.cr.volces.com
+  sg: moyoung-ap-southeast-1.cr.volces.com

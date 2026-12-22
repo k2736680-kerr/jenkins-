@@ -8,6 +8,7 @@
 |---|---|
 | `shared/docs/所有项目通用规则.md` | 所有项目都按这个做 |
 | `shared/docs/新项目接入清单.md` | 新项目接入步骤 |
+| `shared/docs/目标机清单.md` | 测试 / 生产 / 备用目标机（对应共享库 `targets.yaml`） |
 | `shared/docs/访问凭据与登录方式.md` | 怎么登机器、调 Jenkins API |
 | `shared/docs/权限分配说明.md` | 给人分配项目权限 |
 | `shared/docs/固定动作说明.md` | 侧栏「运维」「配置文件」 |
@@ -55,9 +56,14 @@ jenkins-/
 | sirius-grpc | `biz-products/sirius/sirius-grpc` | PHP（Hyperf） |
 | alphecca-grpc | `biz-products/alphecca-grpc` | PHP（Hyperf） |
 | spica | `biz-products/spica/spica`、`spica-go` | PHP + Go |
-| crp-server | `biz-products/crp-server` | PHP（仅测试服） |
+| crp-server | `biz-products/crp-server` | PHP |
 | python-insight | `ai-products/python-insight` | Python |
+| activity-web | `ad-products/activity-web` | 前端静态站（R2 / TOS） |
+| martechmng-fe | `ad-products/martechmng-fe` | 前端（Vercel） |
 | jenkins-platform | `middleware/jenkins-platform` | Jenkins 插件 + Groovy + Docker |
+| bytebase / jumpserver / new-api / wedata-insight / magpie | `middleware/<名>` | 中间件（compose） |
+| seaweedfs / wedata-ci | `middleware/<名>` | 各自脚本 |
+| Flutter App | `app-products/…` | Flutter（见 `projects/flutter-ci/`） |
 
 外部同事接入 PHP 项目：`shared/docs/PHP项目接入指南.md`。
 

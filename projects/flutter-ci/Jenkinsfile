@@ -52,13 +52,13 @@ node('build') {
             }
 
             if (envChoice == 'prod') {
-                stage('审批正式发布') {
+                stage('发布审批') {
                     prodApprovalGate.require(
                         project     : PROJECT_NAME,
                         target      : env.CD_PROD_TARGET,
                         branch      : reqBranch,
                         version     : env.GIT_SHA,
-                        ok          : '发布正式基础镜像',
+                        ok          : '批准发布',
                         timeoutHours: 24,
                         extraNotice : "作者：${env.GIT_AUTHOR ?: '未知'}\n提交说明：${env.GIT_SUBJECT ?: ''}",
                     )

@@ -1,0 +1,47 @@
+// magpie：官方镜像，不构建；compose 写在这里（官方没有业务仓）。
+@Library('jenkins-library@master') _
+
+composeStackPipeline(
+    projectName   : 'magpie',
+    host          : '10.0.10.200',
+    sshUser       : 'deploy',
+    sshCredential : 'prod-deploy-ssh',
+    stackDir      : '/data/stacks/magpie',
+    images        : [[var: 'MAGPIE_IMAGE', image: 'ghcr.io/yetone/magpie:0.1.4780']],
+    approvalNotice: 'Magpie 使用官方镜像，不检出源码、不构建镜像。',
+    envFile       : true,
+    composeText   : '''services:
+  magpie:
+    image: ${MAGPIE_IMAGE:?MAGPIE_IMAGE is required}
+    container_name: ${MAGPIE_CONTAINER_NAME:-magpie}
+    restart: unless-stopped
+    ports:
+      - "${MAGPIE_API_PORT:-3425}:3425"
+      - "${MAGPIE_WEB_PORT:-3430}:3430"
+    environment:
+      MAGPIE_PUBLIC_URL: ${MAGPIE_PUBLIC_URL:?MAGPIE_PUBLIC_URL is required}
+      MAGPIE_WEB_KEY: ${MAGPIE_WEB_KEY:?MAGPIE_WEB_KEY is required}
+      MAGPIE_NAME: ${MAGPIE_NAME:-magpie}
+      DO_NOT_TRACK: ${DO_NOT_TRACK:-1}
+    volumes:
+      - ./config:/config
+    command: ["web", "--addr", "0.0.0.0:3430", "--no-open"]
+''',
+    files         : ['magpie.env.template': '''MAGPIE_IMAGE=ghcr.io/yetone/magpie:0.1.4780
+MAGPIE_CONTAINER_NAME=magpie
+MAGPIE_PUBLIC_URL=http://10.0.10.200:3425
+MAGPIE_NAME=magpie-10.0.10.200
+MAGPIE_API_PORT=3425
+MAGPIE_WEB_PORT=3430
+DO_NOT_TRACK=1
+'''],
+    extraFiles    : [['magpie.env.template', '.env.jenkins']],
+    // 目标机上 .env 里的 MAGPIE_WEB_KEY 是人工放的密钥，发布时保留，其余从模板刷新
+    remotePre     : '''test -f .env && test -d config
+web_key=$(sed -n 's/^MAGPIE_WEB_KEY=//p' .env | head -n 1)
+test -n "$web_key"
+{ cat .env.jenkins; printf 'MAGPIE_WEB_KEY=%s\\n' "$web_key"; } > .env.next
+chmod 600 .env.next
+mv .env.next .env
+rm -f .env.jenkins''',
+)

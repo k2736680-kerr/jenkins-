@@ -1,8 +1,8 @@
-# 固件黑名单测试用例（DaFit · 测试服）
+# 固件黑名单测试用例（DaFit · 测试环境）
 
 **文档版本**：v1.0  
 **适用环境**：`https://alnair-test.aiwriter.today`  
-**应用**：DaFit（测试服 alnair 默认 `ad_quanta.app_id`）  
+**应用**：DaFit（测试环境 alnair 默认 `ad_quanta.app_id`）  
 **更新日期**：2026-12-11  
 
 ---
@@ -171,7 +171,7 @@ curl -skS -X POST "$BASE/alnair/v2/load-ad" \
 | 文档 | 路径 |
 |---|---|
 | 接口测试报告（含基线实测） | 同目录 `固件黑名单测试报告-20261211.md` |
-| alnair 接入与测试服说明 | 同目录 `接入方案.md` |
+| alnair 接入与测试环境说明 | 同目录 `接入方案.md` |
 
 ---
 

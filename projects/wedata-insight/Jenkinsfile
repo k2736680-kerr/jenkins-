@@ -1,0 +1,18 @@
+@Library('jenkins-library@master') _
+
+composeStackPipeline(
+    projectName   : 'wedata-insight',
+    host          : '10.0.30.155',
+    sshUser       : 'hadoop',
+    sshCredential : 'martech-test-ssh',
+    source        : [repo: 'https://github.com/Ad-Quanta/WeData-insight.git', branch: 'master'],
+    images        : [
+        [var: 'WEDATA_API_IMAGE', repo: 'moyoung-cn-guangzhou.cr.volces.com/ad_products/wedata-insight-api',
+         dockerfile: 'docker/Dockerfile.api', placeholder: '__IMAGE__'],
+        [var: 'WEDATA_WEB_IMAGE', repo: 'moyoung-cn-guangzhou.cr.volces.com/ad_products/wedata-insight-web',
+         dockerfile: 'docker/Dockerfile.web', placeholder: '__IMAGE_WEB__'],
+    ],
+    composeFile   : 'docker/docker-compose.yaml',
+    ops           : [configFile: '.env'],
+    timeoutMinutes: 90,
+)

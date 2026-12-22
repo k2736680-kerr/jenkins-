@@ -10,12 +10,12 @@
         </j:when>
         <j:when test="${it.targets.isEmpty()}">
           <h1>配置文件</h1>
-          <p>还没有目标机信息。跑一次「发布」或「测试服·健康检查」后再打开。</p>
+          <p>还没有目标机信息。跑一次「发布」或「测试环境·健康检查」后再打开。</p>
         </j:when>
         <j:otherwise>
           <j:set var="envName" value="${empty(request2.getParameter('env')) ? it.defaultEnv : request2.getParameter('env')}"/>
           <h1>配置文件 — ${it.job.displayName}</h1>
-          <p>测试服配置：项目用户可改。正式服配置：仅项目管理员可改。</p>
+          <p>测试环境配置：项目用户可改。生产环境配置：仅项目管理员可改。</p>
           <div class="jenkins-tab-bar" style="margin-bottom:12px">
             <j:forEach var="e" items="${it.targets.keySet()}">
               <j:if test="${it.canManageEnv(e)}">

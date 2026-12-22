@@ -1,385 +1,42 @@
-// Jenkins 任务 ad-products/activity-web 的流水线脚本快照（2026-12-19 接入）。改线上以 Jenkins 为准。
+// Jenkins 任务 ad-products/activity-web：前端静态站（测试环境 Cloudflare R2，生产环境火山 TOS）。
 @Library('jenkins-library@master') _
 
-def ensureDockerImage(String imageName) {
-    withEnv(["TARGET_IMAGE=${imageName}"]) {
-        sh '''#!/bin/bash
-set -euo pipefail
-if docker image inspect "$TARGET_IMAGE" >/dev/null 2>&1; then
-    echo "image ready: $TARGET_IMAGE"
-    exit 0
-fi
-for mirror in "docker.m.daocloud.io/library/${TARGET_IMAGE}" "docker.m.daocloud.io/${TARGET_IMAGE}"; do
-    echo "pull mirror: $mirror"
-    if docker pull "$mirror"; then
-        docker tag "$mirror" "$TARGET_IMAGE"
-        exit 0
-    fi
-done
-echo "pull direct: $TARGET_IMAGE"
-if docker pull "$TARGET_IMAGE"; then
-    exit 0
-fi
-echo "ERROR: 无法拉取镜像 $TARGET_IMAGE" >&2
-exit 1
-'''
-    }
-}
-
-pipeline {
-    agent { label 'build' }
-    options {
-        disableConcurrentBuilds()
-        skipDefaultCheckout()
-        timestamps()
-        buildDiscarder(logRotator(numToKeepStr: '20'))
-    }
-    parameters {
-        choice(
-            name: 'ENV',
-            choices: ['test', 'prod'],
-            description: 'test → 测试环境（Cloudflare R2，对应 test 分支）；prod → 正式环境（火山对象存储 TOS，对应 master 分支，需填写发布说明并经管理员审批）'
-        )
-        text(
-            name: 'RELEASE_NOTE',
-            defaultValue: '',
-            description: '【正式发布必填】本次发布的功能变更、修复内容、影响范围及风险说明（不得为空或仅空白字符；测试环境无需填写）'
-        )
-    }
-    stages {
-        stage('获取发布版本') {
-            options { timeout(time: 10, unit: 'MINUTES') }
-            steps {
-                script {
-                    if (!(params.ENV in ['test', 'prod'])) {
-                        error("不支持的发布环境：${params.ENV}")
-                    }
-                    env.STARTER = opsAction.starterName()
-                    env.CD_TRACK = params.ENV
-                    env.CD_BRANCH = params.ENV == 'prod' ? 'master' : 'test'
-                    env.CD_ENV_LABEL = params.ENV == 'prod' ? '正式' : '测试'
-                    env.CD_PROD_TARGET = 'Volcengine TOS（ad-activity）'
-                    if (params.ENV == 'prod') {
-                        prodApprovalGate.validateReleaseNote(
-                            project: 'activity-web',
-                            target : env.CD_PROD_TARGET,
-                            branch : env.CD_BRANCH,
-                        )
-                    }
-                }
-                dir('release') {
-                    deleteDir()
-                    withCredentials([gitUsernamePassword(credentialsId: 'github-token', gitToolName: 'Default')]) {
-                        sh '''#!/bin/bash
-set -euo pipefail
-git init --quiet
-git remote add origin https://github.com/Ad-Quanta/activity-web.git
-git fetch --no-tags --depth=20 origin "refs/heads/$CD_BRANCH:refs/remotes/origin/$CD_BRANCH"
-git checkout --quiet --detach "origin/$CD_BRANCH"
-'''
-                    }
-                    script {
-                        env.SOURCE_SHA = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
-                        env.GIT_SHA = env.SOURCE_SHA
-                        env.GIT_SUBJECT = sh(returnStdout: true, script: 'git show -s --format=%s HEAD').trim()
-                        env.GIT_AUTHOR = sh(returnStdout: true, script: 'git show -s --format=%an HEAD').trim()
-                        def shortSha = env.SOURCE_SHA.take(8)
-                        currentBuild.displayName = params.ENV == 'prod'
-                            ? "#${env.BUILD_NUMBER} 待审批正式 ${env.SOURCE_SHA.take(7)}"
-                            : "#${env.BUILD_NUMBER} 测试部署 ${env.SOURCE_SHA.take(7)}"
-                        currentBuild.description = "${env.CD_ENV_LABEL} · ${shortSha}｜作者 ${env.GIT_AUTHOR}：${env.GIT_SUBJECT}"
-                    }
-                }
-            }
-        }
-        stage('单测与构建') {
-            options { timeout(time: 15, unit: 'MINUTES') }
-            steps {
-                dir('release') {
-                    script {
-                        ensureDockerImage('node:22-alpine')
-                        ensureDockerImage('python:3.11-slim')
-                        def apiBase = params.ENV == 'prod'
-                            ? 'https://service.aiwriter.today/activity'
-                            : 'https://activity-core.test.moyoung.com'
-                        def gaId = 'G-TG7EKZPJ6H'
-                        withEnv([
-                            "VITE_ACTIVITY_API_BASE_URL=${apiBase}",
-                            "VITE_GA_MEASUREMENT_ID=${gaId}",
-                        ]) {
-                            sh '''#!/bin/bash
-set -euo pipefail
-docker run --rm \
-    -u "$(id -u):$(id -g)" \
-    -e HOME=/tmp \
-    -e npm_config_cache=/tmp/.npm \
-    -e CD_TRACK \
-    -e VITE_ACTIVITY_API_BASE_URL \
-    -e VITE_GA_MEASUREMENT_ID \
-    -v "$PWD:/work" \
-    -w /work \
-    node:22-alpine sh -eu -c '
-        echo "Node: $(node -v), npm: $(npm -v)"
-        npm ci --no-audit --no-fund
-        npm test
-        if [ "$CD_TRACK" = "prod" ]; then
-            expected="https://service.aiwriter.today/activity"
-            actual="${VITE_ACTIVITY_API_BASE_URL%/}"
-            if [ "$actual" != "$expected" ]; then
-                echo "ERROR: VITE_ACTIVITY_API_BASE_URL 必须为 $expected" >&2
-                exit 1
-            fi
-            npm run build
-            if grep -r -q "service.aiwriter.today/martechmng" dist; then
-                echo "ERROR: 正式构建产物包含错误的 API 地址 service.aiwriter.today/martechmng" >&2
-                exit 1
-            fi
-            if ! grep -r -q "service.aiwriter.today/activity" dist; then
-                echo "ERROR: 正式构建产物缺少 https://service.aiwriter.today/activity" >&2
-                exit 1
-            fi
-        else
-            case "$VITE_ACTIVITY_API_BASE_URL" in
-                https://*) ;;
-                *) echo "ERROR: 测试环境 VITE_ACTIVITY_API_BASE_URL 必须为 HTTPS 地址" >&2; exit 1 ;;
-            esac
-            npm run build
-            if grep -r -q "service.aiwriter.today" dist; then
-                echo "ERROR: 测试构建产物误包含正式 API 地址 service.aiwriter.today" >&2
-                exit 1
-            fi
-        fi
-    '
-docker run --rm \
-    -u "$(id -u):$(id -g)" \
-    -e HOME=/tmp \
-    -v "$PWD:/work" \
-    -w /work \
-    python:3.11-slim bash -euo pipefail -c '
-        echo "Python: $(python --version)"
-        python -m unittest scripts/deploy_static_test.py scripts/notify_dingtalk_test.py
-    '
-'''
-                        }
-                        env.CD_VERIFY_OK = 'true'
-                    }
-                }
-            }
-        }
-        stage('审批正式') {
-            when { expression { params.ENV == 'prod' } }
-            steps {
-                script {
-                    prodApprovalGate.require(
-                        project     : 'activity-web',
-                        target      : env.CD_PROD_TARGET,
-                        branch      : env.CD_BRANCH,
-                        version     : env.SOURCE_SHA.take(8),
-                        ok          : '发布正式服',
-                        timeoutHours: 24,
-                        extraNotice : "仓库：Ad-Quanta/activity-web\n作者：${env.GIT_AUTHOR ?: '未知'}\n提交说明：${env.GIT_SUBJECT ?: ''}",
-                    )
-                    currentBuild.displayName = "#${env.BUILD_NUMBER} 正式发布 ${env.SOURCE_SHA.take(7)}"
-                }
-            }
-        }
-        stage('发布到对象存储') {
-            options { timeout(time: 10, unit: 'MINUTES') }
-            steps {
-                script {
-                    if (params.ENV == 'prod') {
-                        prodApprovalGate.assertApproved(deployStage: '发布到对象存储', project: 'activity-web')
-                    }
-                    def isProd = params.ENV == 'prod'
-                    def credId = isProd ? 'activity-web-tos-prod' : 'activity-web-r2-test'
-                    def storageEnv = isProd ? [
-                        'STORAGE_PROVIDER=Volcengine TOS',
-                        'STORAGE_ENDPOINT=https://tos-s3-ap-southeast-3.volces.com',
-                        'STORAGE_REGION=ap-southeast-3',
-                        'STORAGE_BUCKET=ad-activity',
-                        'STORAGE_KEY_PREFIX=',
-                        'STORAGE_ADDRESSING_STYLE=virtual',
-                        'STORAGE_PUBLIC_URL=https://activity.moyoung.com',
-                    ] : [
-                        'STORAGE_PROVIDER=Cloudflare R2',
-                        'STORAGE_ENDPOINT=https://13a7c02c49be871d2367889cc15399ce.r2.cloudflarestorage.com',
-                        'STORAGE_REGION=auto',
-                        'STORAGE_BUCKET=acitivity-test',
-                        'STORAGE_KEY_PREFIX=',
-                        'STORAGE_ADDRESSING_STYLE=path',
-                        'STORAGE_PUBLIC_URL=https://pub-df4226deb0ed493c99eb98a32c384326.r2.dev',
-                    ]
-                    dir('release') {
-                        withCredentials([usernamePassword(
-                            credentialsId   : credId,
-                            usernameVariable: 'STORAGE_ACCESS_KEY_ID',
-                            passwordVariable: 'STORAGE_SECRET_ACCESS_KEY',
-                        )]) {
-                            withEnv(storageEnv) {
-                                sh '''#!/bin/bash
-set -euo pipefail
-for var in STORAGE_ACCESS_KEY_ID STORAGE_SECRET_ACCESS_KEY STORAGE_ENDPOINT STORAGE_REGION STORAGE_BUCKET STORAGE_PUBLIC_URL; do
-    if [[ -z "${!var:-}" ]]; then
-        echo "ERROR: 缺少必要变量 ${var}" >&2
-        exit 1
-    fi
-done
-if [[ "$STORAGE_PUBLIC_URL" != https://* ]]; then
-    echo "ERROR: STORAGE_PUBLIC_URL 必须为 HTTPS 地址" >&2
-    exit 1
-fi
-if [[ -n "${STORAGE_KEY_PREFIX:-}" ]]; then
-    echo "ERROR: 根目录 H5 部署要求 STORAGE_KEY_PREFIX 为空" >&2
-    exit 1
-fi
-docker run --rm \
-    -u "$(id -u):$(id -g)" \
-    -e HOME=/tmp \
-    -e STORAGE_PROVIDER \
-    -e STORAGE_ACCESS_KEY_ID \
-    -e STORAGE_SECRET_ACCESS_KEY \
-    -e STORAGE_ENDPOINT \
-    -e STORAGE_REGION \
-    -e STORAGE_BUCKET \
-    -e STORAGE_KEY_PREFIX \
-    -e STORAGE_ADDRESSING_STYLE \
-    -e STORAGE_PUBLIC_URL \
-    -v "$PWD:/work" \
-    -w /work \
-    python:3.11-slim bash -euo pipefail -c '
-        python -m pip install --quiet --no-cache-dir --disable-pip-version-check --target /tmp/pylib boto3
-        PYTHONPATH=/work:/tmp/pylib python scripts/deploy_static.py
-    '
-'''
-                            }
-                        }
-                    }
-                    def shortSha = env.SOURCE_SHA.take(8)
-                    if (isProd) {
-                        currentBuild.displayName = "#${env.BUILD_NUMBER} 正式部署 ${env.SOURCE_SHA.take(7)}"
-                        currentBuild.description = "正式 · ${shortSha} → ad-activity｜批准 ${env.CD_PROD_APPROVER ?: '未知'}｜作者 ${env.GIT_AUTHOR}：${env.GIT_SUBJECT}"
-                    } else {
-                        currentBuild.displayName = "#${env.BUILD_NUMBER} 测试部署 ${env.SOURCE_SHA.take(7)}"
-                        currentBuild.description = "测试 · ${shortSha} → acitivity-test（R2）｜作者 ${env.GIT_AUTHOR}：${env.GIT_SUBJECT}"
-                    }
-                }
-            }
-        }
-        stage('校验部署结果') {
-            options { timeout(time: 5, unit: 'MINUTES') }
-            steps {
-                dir('release') {
-                    script {
-                        if (params.ENV == 'prod') {
-                            withCredentials([usernamePassword(
-                                credentialsId   : 'activity-web-tos-prod',
-                                usernameVariable: 'STORAGE_ACCESS_KEY_ID',
-                                passwordVariable: 'STORAGE_SECRET_ACCESS_KEY',
-                            )]) {
-                                withEnv([
-                                    'STORAGE_ENDPOINT=https://tos-s3-ap-southeast-3.volces.com',
-                                    'STORAGE_REGION=ap-southeast-3',
-                                    'STORAGE_BUCKET=ad-activity',
-                                    'STORAGE_KEY_PREFIX=',
-                                    'STORAGE_ADDRESSING_STYLE=virtual',
-                                    'STORAGE_PUBLIC_URL=https://activity.moyoung.com',
-                                ]) {
-                                    sh '''#!/bin/bash
-set -euo pipefail
-docker run --rm \
-    -u "$(id -u):$(id -g)" \
-    -e HOME=/tmp \
-    -e STORAGE_ACCESS_KEY_ID \
-    -e STORAGE_SECRET_ACCESS_KEY \
-    -e STORAGE_ENDPOINT \
-    -e STORAGE_REGION \
-    -e STORAGE_BUCKET \
-    -e STORAGE_KEY_PREFIX \
-    -e STORAGE_ADDRESSING_STYLE \
-    -v "$PWD:/work" \
-    -w /work \
-    python:3.11-slim bash -euo pipefail -c '
-        python -m pip install --quiet --no-cache-dir --disable-pip-version-check --target /tmp/pylib boto3
-        PYTHONPATH=/work:/tmp/pylib python -c "from scripts.deploy_static import verify_index_object; verify_index_object()"
-    '
-
-public_url="${STORAGE_PUBLIC_URL%/}"
-cdn_fresh=0
-for attempt in $(seq 1 6); do
-    if curl -fsSL --max-time 20 "$public_url/index.html" --output /tmp/activity-web-prod-index.html \
-        && cmp --silent dist/index.html /tmp/activity-web-prod-index.html; then
-        echo "正式 CDN 入口已与本次构建一致（第 ${attempt} 次检查）"
-        cdn_fresh=1
-        break
-    fi
-    sleep 5
-done
-rm -f /tmp/activity-web-prod-index.html
-if [[ "$cdn_fresh" != "1" ]]; then
-    echo "WARN: ${public_url}/index.html 仍与 dist/index.html 不一致，可能需在火山引擎 DCDN 刷新 /index.html"
-fi
-
-status=$(curl -sSL --max-time 20 -o /dev/null -w '%{http_code}' "$public_url/activity-center?activity_id=1" || true)
-if [[ "$status" != "200" ]]; then
-    echo "WARN: 正式 SPA 路由 /activity-center?activity_id=1 返回 HTTP ${status:-unknown}"
-else
-    echo "正式 SPA 路由 /activity-center?activity_id=1 冒烟通过（HTTP 200）"
-fi
-echo "DEPLOY_OK"
-'''
-                                }
-                            }
-                        } else {
-                            withEnv([
-                                'STORAGE_PUBLIC_URL=https://pub-df4226deb0ed493c99eb98a32c384326.r2.dev',
-                            ]) {
-                                sh '''#!/bin/bash
-set -euo pipefail
-for attempt in $(seq 1 10); do
-    if curl -fsSL --max-time 20 "$STORAGE_PUBLIC_URL/index.html" --output /tmp/activity-web-test-index.html \
-        && cmp --silent dist/index.html /tmp/activity-web-test-index.html; then
-        echo "测试 R2 入口已与本次构建一致（第 ${attempt} 次检查）"
-        rm -f /tmp/activity-web-test-index.html
-        echo "DEPLOY_OK"
-        exit 0
-    fi
-    sleep 3
-done
-rm -f /tmp/activity-web-test-index.html
-echo "ERROR: ${STORAGE_PUBLIC_URL}/index.html 与 dist/index.html 不一致" >&2
-exit 1
-'''
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    post {
-        success {
-            script {
-                if (params.ENV == 'prod') {
-                    prodApprovalGate.recordResult('SUCCESS', [project: 'activity-web', archive: true])
-                }
-                cdNotify(params.ENV == 'prod' ? 'prodDeployed' : 'testAuto', [project: 'activity-web'])
-            }
-        }
-        failure {
-            script {
-                if (params.ENV == 'prod') {
-                    prodApprovalGate.recordResult('FAILURE', [project: 'activity-web', archive: true])
-                }
-                cdNotify('failure', [project: 'activity-web'])
-            }
-        }
-        aborted {
-            script {
-                if (params.ENV == 'prod') {
-                    prodApprovalGate.recordResult('ABORTED', [project: 'activity-web', archive: true])
-                }
-                cdNotify('aborted', [project: 'activity-web'])
-            }
-        }
-    }
-}
+frontendCdPipeline(
+    projectName: 'activity-web',
+    repo       : 'https://github.com/Ad-Quanta/activity-web.git',
+    prodBranch : 'master',
+    prodTarget : 'Volcengine TOS（ad-activity）',
+    provider   : frontendStatic(
+        verify : [
+            nodeImage     : 'node:22-alpine',
+            testCmd       : 'npm test',
+            buildCmd      : 'npm run build',
+            outDir        : 'dist',
+            env           : [
+                test: [VITE_ACTIVITY_API_BASE_URL: 'https://activity-core.test.moyoung.com', VITE_GA_MEASUREMENT_ID: 'G-TG7EKZPJ6H'],
+                prod: [VITE_ACTIVITY_API_BASE_URL: 'https://service.aiwriter.today/activity', VITE_GA_MEASUREMENT_ID: 'G-TG7EKZPJ6H'],
+            ],
+            expectEnv     : [prod: [VITE_ACTIVITY_API_BASE_URL: 'https://service.aiwriter.today/activity']],
+            httpsEnv      : [test: ['VITE_ACTIVITY_API_BASE_URL']],
+            mustContain   : [prod: ['service.aiwriter.today/activity']],
+            mustNotContain: [prod: ['service.aiwriter.today/martechmng'], test: ['service.aiwriter.today']],
+            extra         : [[image: 'python:3.11-slim',
+                              cmd  : 'echo "Python: $(python --version)"; python -m unittest scripts/deploy_static_test.py scripts/notify_dingtalk_test.py']],
+        ],
+        storage: [
+            test: [credentialId: 'activity-web-r2-test', provider: 'Cloudflare R2',
+                   endpoint: 'https://13a7c02c49be871d2367889cc15399ce.r2.cloudflarestorage.com', region: 'auto',
+                   bucket: 'acitivity-test', keyPrefix: '', addressing: 'path',
+                   publicUrl: 'https://pub-df4226deb0ed493c99eb98a32c384326.r2.dev'],
+            prod: [credentialId: 'activity-web-tos-prod', provider: 'Volcengine TOS',
+                   endpoint: 'https://tos-s3-ap-southeast-3.volces.com', region: 'ap-southeast-3',
+                   bucket: 'ad-activity', keyPrefix: '', addressing: 'virtual',
+                   publicUrl: 'https://activity.moyoung.com'],
+        ],
+        check  : [
+            objectVerify: [prod: 'from scripts.deploy_static import verify_index_object; verify_index_object()'],
+            cdn         : [test: [retries: 10, sleep: 3, strict: true], prod: [retries: 6, sleep: 5, strict: false]],
+            smoke       : [prod: '/activity-center?activity_id=1'],
+        ],
+    ),
+)

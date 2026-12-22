@@ -147,7 +147,7 @@ class MartechGithubHookFilter implements Filter {
 
     /**
      * master 的 PR：AI 通过后只排队「验证 PR 代码」，不合并。
-     * 是否合并由开发在 Jenkins 点「发布到测试服」决定，流水线里做，见 goCdPipeline.mergePrAndVerify。
+     * 是否合并由开发在 Jenkins 点「发布」选测试环境决定，流水线里做，合并逻辑在共享库各栈入口。
      */
     private String handleProdReview(def payload, String base) {
         if ((payload?.action ?: '') != 'submitted') {
@@ -218,7 +218,7 @@ class MartechGithubHookFilter implements Filter {
             markStatus(sha, 'failure', "AI 审核未通过（${verdict}），test 不构建")
             return "ai-${verdict}"
         }
-        markStatus(sha, 'pending', 'AI 已通过，开始构建并自动部署测试服')
+        markStatus(sha, 'pending', 'AI 已通过，开始构建并自动部署测试环境')
         return queue('test', '', sha, false, "GitHub test PR #${pr.number} AI clean")
     }
 
@@ -260,7 +260,7 @@ class MartechGithubHookFilter implements Filter {
             if (!mergeSha) {
                 return 'ai-no-merge-sha'
             }
-            markStatus(mergeSha, 'pending', 'AI 已通过，开始构建并自动部署测试服')
+            markStatus(mergeSha, 'pending', 'AI 已通过，开始构建并自动部署测试环境')
             return queue('test', '', mergeSha, false, "GitHub test PR #${number} AI clean after merge")
         }
         if ((fresh.state ?: '') != 'open') {
