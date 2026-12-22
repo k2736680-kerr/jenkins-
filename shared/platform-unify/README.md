@@ -48,7 +48,7 @@
 - 已修复：线上旧 `martech-github-hook.groovy` 触发的任务路径是不存在的 `ad-products/martechmng-be-ci`，已改为 `ad-products/martechmng-be`。
 - Flutter 已纳入统一标准（库 `2309aff`）：参数走 `cdParams(stack:'flutter')`、状态走 `cdStatus`、阶段名统一、新增 `DRY_RUN`（只检出并校验签名凭据）。4 个 Flutter 任务 `DRY_RUN` 通过；**真实打包 / 上传 / 上架没有用新脚本重跑过**（会上传内测轨并发通知），第一次真实 Flutter 发布时留意。
 - 审计字段 `trigger=timer|ops`：目前没有定时任务，未实现；出现定时发布时再补。
-- Windows 节点：`windows-01`（204）、`windows-02`（205）已于 2026-12-22 接入并在线；`windows-03`、`windows-04`（206、207）账号被拒绝，待提供正确账号。
+- Windows 节点 `windows-01`～`windows-04`（204～207）已于 2026-12-22 全部接入并在线。
 - 前端 `frontendStatic` 的真实上传 / CDN 校验用的是文件夹级凭据，sandbox 没法跑（构建验证阶段已通过）。
 
 ## SRE 需求对照（`下面这份可以直接发给SRE` 逐条）
@@ -63,5 +63,5 @@
 | 6 审批、重试、审计 | 完成（`timer`/`ops` 触发来源未做，见遗留） | 审批绑定 sha / 目标 / 镜像 / digest，审计三路落盘并有告警，正式发布审计目录独立保留；`timer`/`ops` 触发来源未做 |
 | 7 中文化与术语 | 完成 | 术语表见通用规则；插件权限名待下次发布 `jenkins-platform` 生效 |
 | 8 目录显示名与保留 20 次 | 完成 | `display-and-keep.py`；URL 与内部 ID 不变 |
-| 9 构建资源 | 大部分完成 | Controller 0 执行器、Linux 池保持；Windows 节点 2/4 在线（204、205），206、207 缺账号 |
+| 9 构建资源 | 大部分完成 | Controller 0 执行器、Linux 池保持；Windows 4 个节点全部在线 |
 | Issue #1～#5 | 修复并线上 | 随 `849746c` 起合入 `master`，GitHub master = `2309aff` |
