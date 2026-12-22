@@ -1,7 +1,6 @@
 155 共享库 mirror 的只读快照。执行来源是线上 mirror，不是本目录。
 来源：155 容器内 /var/jenkins_home/jenkins-library-mirror（宿主 /data/volumes/jenkins/jenkins-library-mirror）
-分支：feat/platform-unify（统一重构，已在 mirror 里，尚未合入 master；切换见 shared/platform-unify/README.md，切换后本快照改为 master）
+分支：master（2026-12-22 已合入统一重构 feat/platform-unify；mirror 容器没有 GitHub 凭据，未推 GitHub）
 快照时间：2026-12-22
-快照提交：e4c5afd cdParamsGuard: 在 properties() 之前检查旧参数定义
-线上 master 仍是：7627a9f；feat/flutter-cd：4e9e2cb（切换前 Flutter 任务继续用它）
-回退标签（mirror）：切换窗口开始时再打，格式 pre-platform-unify-<UTC>
+快照提交：849746c merge: 统一重构 feat/platform-unify（内容 = e4c5afd cdParamsGuard: 在 properties() 之前检查旧参数定义）
+回退标签（mirror）：pre-platform-unify-20261222T053634Z（切换前的 master 7627a9f）

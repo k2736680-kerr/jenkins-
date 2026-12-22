@@ -16,7 +16,7 @@
 | 东西 | 位置 |
 |---|---|
 | Jenkins | [http://10.0.30.155:39322/](http://10.0.30.155:39322/)，文件夹 `ad-products`、`ai-products`、`app-products`、`biz-products`（下有子文件夹 `sirius`、`spica`、`vega`）、`middleware` |
-| 共享库 | 155 容器内 `/var/jenkins_home/jenkins-library-mirror`，分支 `master`（统一重构 `feat/platform-unify` 合入后）；本仓 `shared/jenkins-library/` 是快照，`_SNAPSHOT.txt` 写了提交号 |
+| 共享库 | 155 容器内 `/var/jenkins_home/jenkins-library-mirror`，分支 `master`（2026-12-22 已合入统一重构 `feat/platform-unify`，合并提交 `849746c`；回退标签 `pre-platform-unify-20261222T053634Z`）；本仓 `shared/jenkins-library/` 是快照，`_SNAPSHOT.txt` 写了提交号 |
 | 启动脚本 | 155 `/data/stacks/jenkins/deploy/init.groovy.d/`；本仓 `shared/jenkins-init/` 是副本（`security.groovy` 含密码，不进本仓） |
 | Windows 打包 Jenkins | `10.0.10.204:8082`、`10.0.10.205:8082`（固件打包，独立实例）；钉钉登录 + 本地账号，脚本见 `shared/jenkins-init/win-*.groovy`，说明见 `shared/docs/访问凭据与登录方式.md` 2.5 |
 | 插件 martech-ops-report | 源码维护在 `Ad-Quanta/jenkins-platform`（本仓 `shared/jenkins-ops-report/` 为快照），由 `jenkins-platform` 流水线编译并更新到 155 `plugins/martech-ops-report.jpi` |
@@ -55,7 +55,7 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 - 内网直连外网，**不装、不配任何代理**。
 - 正式机：`10.0.10.5`、`10.0.10.6`；martech 正式 Tailscale `100.105.26.78`（CD 用 `deployLabel: build`，worker 可登 8722）。`crp-server` 正式在 `ECS-01`（Tailscale `100.117.56.110`，容器栈 `crp-server-{app,worker,scheduler,redis}` 监听 `8186`，宿主机 Nginx 终止 `https://p.moyoung.com` 后反代；2026-12-21 切流，宿主机 PHP-FPM 保留作回滚）。
 - 配置文件：测试环境项目用户可改；生产环境仅项目管理员。
-- 已知线上遗留：旧版 `martech-github-hook.groovy` 里触发的任务路径是不存在的 `ad-products/martechmng-be-ci`，统一重构随本仓脚本改为 `ad-products/martechmng-be`。
+- 已修复（2026-12-22）：旧版 `martech-github-hook.groovy` 里触发的任务路径是不存在的 `ad-products/martechmng-be-ci`，随统一重构改为 `ad-products/martechmng-be`（该脚本只记录 `auto-deploy-disabled`，不会自动发布）。
 
 ## AI 红线
 

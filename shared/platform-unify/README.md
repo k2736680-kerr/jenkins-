@@ -1,6 +1,6 @@
 # 统一重构：工具、验收记录、切换步骤
 
-> 共享库 `feat/platform-unify`（155 mirror 里）、插件 `feat/platform-unify`（`Ad-Quanta/jenkins-platform` 本地分支）、本仓 `feat/platform-unify` 三者对应同一次重构。**线上 `master` 还没动**，切换要等用户确认窗口。
+> 共享库 `feat/platform-unify`（155 mirror 里）、插件 `feat/platform-unify`（`Ad-Quanta/jenkins-platform` 本地分支）、本仓 `feat/platform-unify` 三者对应同一次重构。**2026-12-22 已切换到线上**：共享库 `master` 合并提交 `849746c`，插件 `main` 合并提交 `9fcb15a`，36 个任务换成短 Jenkinsfile，插件经 `middleware/jenkins-platform` #22 发布并重启 Jenkins；备份在 155 `/data/volumes/jenkins/backup/platform-unify-20261222T053634Z/`，回滚见下文。
 
 ## 工具
 
@@ -45,6 +45,6 @@
 
 - `wedata-ci` 仍在 155 上构建镜像，改规范需要业务仓补 `Dockerfile` / compose。
 - `dagster` 没动。
-- 线上旧 `martech-github-hook.groovy` 触发的任务路径是不存在的 `ad-products/martechmng-be-ci`，新脚本改为 `ad-products/martechmng-be`。
+- 已修复：线上旧 `martech-github-hook.groovy` 触发的任务路径是不存在的 `ad-products/martechmng-be-ci`，已改为 `ad-products/martechmng-be`。
 - Flutter 流水线只做了语法检查和术语（阶段名）修改，没有跑过真实打包。
 - 前端 `frontendStatic` 的真实上传 / CDN 校验用的是文件夹级凭据，sandbox 没法跑（构建验证阶段已通过）。
