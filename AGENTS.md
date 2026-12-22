@@ -25,7 +25,7 @@
 
 按模板分类：Go / PHP / Python / Next 业务服务 = `<栈>CdPipeline`（`cdCore` 薄入口）；前端 activity-web、martechmng-fe = `frontendCdPipeline`；bytebase、jumpserver、magpie、new-api、wedata-insight = `composeStackPipeline`；jenkins-platform、seaweedfs、wedata-ci、dagster 是各自的脚本（wedata-ci 仍在 155 构建，要改需业务仓配合；dagster 未动）。所有任务共用 `jenkins-library@master`。
 
-**目录显示名**：只改显示名不改 name / URL（广告业务、AI 业务、移动应用、业务服务、基础设施；Auro Talk、StepFit、Mediation SDK、Sirius、Spica、Vega；任务 Android / iOS），所有任务保留 20 次构建，见通用规则 28。
+**目录显示名**：只改显示名不改 name / URL（广告服务、AI 服务、移动应用、业务服务、基础设施；Auro Talk、StepFit、Mediation SDK、Sirius、Spica、Vega；任务 Android / iOS），所有任务保留 20 次构建，见通用规则 28。
 
 **改文件夹名或移动任务后**，要同步：角色范围（Role Strategy）、`martech-github-hook.groovy` 里的任务路径、文档。
 
@@ -57,7 +57,6 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 - 内网直连外网，**不装、不配任何代理**。
 - 正式机：`10.0.10.5`、`10.0.10.6`；martech 正式 Tailscale `100.105.26.78`（CD 用 `deployLabel: build`，worker 可登 8722）。`crp-server` 正式在 `ECS-01`（Tailscale `100.117.56.110`，容器栈 `crp-server-{app,worker,scheduler,redis}` 监听 `8186`，宿主机 Nginx 终止 `https://p.moyoung.com` 后反代；2026-12-21 切流，宿主机 PHP-FPM 保留作回滚）。
 - 配置文件：测试环境项目用户可改；生产环境仅项目管理员。
-- 已修复（2026-12-22）：旧版 `martech-github-hook.groovy` 里触发的任务路径是不存在的 `ad-products/martechmng-be-ci`，随统一重构改为 `ad-products/martechmng-be`（该脚本只记录 `auto-deploy-disabled`，不会自动发布）。
 
 ## AI 红线
 

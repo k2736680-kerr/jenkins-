@@ -11,7 +11,7 @@ JX = os.environ.get('JX', '/tmp/jx.sh')
 BK = '/tmp/display-keep-backup'
 
 FOLDER_NAMES = {
-    'ad-products': '广告业务', 'ai-products': 'AI 业务', 'app-products': '移动应用',
+    'ad-products': '广告服务', 'ai-products': 'AI 服务', 'app-products': '移动应用',
     'biz-products': '业务服务', 'middleware': '基础设施',
     'app-products/auro-talk': 'Auro Talk', 'app-products/stepfit': 'StepFit',
     'app-products/mediation-sdk': 'Mediation SDK',
