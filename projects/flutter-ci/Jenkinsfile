@@ -2,7 +2,8 @@
 // 使用线上 @master 共享库；正式（master）构建推送前须填写发布说明并经管理员审批。
 @Library('jenkins-library@master') _
 
-properties([parameters(goParams(testBranch: 'feat/flutter-cd', prodBranch: 'master'))])
+// 参数统一由 cdParams 生成；换新脚本后的第一次运行只刷新参数页（cdParamsGuard）。
+if (cdParamsGuard { properties([parameters(cdParams(stack: 'go', testBranch: 'feat/flutter-cd', prodBranch: 'master', backup: false))]) }) { return }
 
 def PROJECT_NAME = 'flutter-ci'
 def REPO_URL = 'https://github.com/Ad-Quanta/jenkins-library.git'
@@ -49,6 +50,12 @@ node('build') {
             stage('检出 jenkins-library') {
                 goCheckout(repo: REPO_URL, credentialsId: CRED_ID, branch: reqBranch)
                 currentBuild.displayName = "#${env.BUILD_NUMBER} ${reqBranch} ${env.GIT_SHA}"
+            }
+
+            if (params.DRY_RUN == true || params.DRY_RUN?.toString() == 'true') {
+                echo 'DRY_RUN：只检出并校验仓库，不构建、不推送、不审批'
+                currentBuild.description = "演练完成｜${reqBranch}｜${env.GIT_SHA ?: ''}"
+                return
             }
 
             if (envChoice == 'prod') {

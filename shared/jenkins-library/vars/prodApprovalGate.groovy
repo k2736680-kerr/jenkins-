@@ -1,4 +1,4 @@
-// 正式环境（Production）统一发布审批与审计门禁。
+// 生产环境（Production）统一发布审批与审计门禁。
 //
 // 所有项目（Go / PHP / Next.js / Python / Flutter / 独立流水线）共用本文件作为单一真相源：
 //   1. validateReleaseNote(cfg)：验证/构建/部署测试环境前校验生产发布必填「发布说明」（非空非纯空白）
@@ -87,14 +87,14 @@ def validateReleaseNote(Map cfg = [:]) {
             event         : 'BLOCKED_NO_RELEASE_NOTE',
             approvalStatus: 'BLOCKED',
             deployResult  : 'NOT_DEPLOYED',
-            reason        : '正式环境发布说明为空或仅包含空白字符',
+            reason        : '生产环境发布说明为空或仅包含空白字符',
             project       : (cfg.project ?: env.JOB_BASE_NAME ?: env.JOB_NAME ?: '').toString(),
             target        : (cfg.target ?: env.CD_PROD_TARGET ?: 'prod').toString(),
             branch        : (cfg.branch ?: env.CD_BRANCH ?: '').toString(),
             version       : (cfg.version ?: env.GIT_SHA ?: '').toString(),
             releaseNote   : '',
         ])
-        error('正式环境发布必须填写有效的「发布说明」（不得为空或仅包含空白字符），请注明功能变更、修复内容、影响范围及必要风险后重新提交。')
+        error('生产环境发布必须填写有效的「发布说明」（不得为空或仅包含空白字符），请注明功能变更、修复内容、影响范围及必要风险后重新提交。')
     }
 
     env.CD_RELEASE_NOTE = note
@@ -113,7 +113,7 @@ def validateReleaseNote(Map cfg = [:]) {
     return note
 }
 
-/** 正式环境可审批名单：全部全局 Administer 用户 + 项目 ProdRelease 角色成员 + PROD_RELEASERS。 */
+/** 生产环境可审批名单：全部全局 Administer 用户 + 项目 ProdRelease 角色成员 + PROD_RELEASERS。 */
 def approvers() {
     def ids = ['admin']
     def text = (env.PROD_RELEASERS ?: '').toString()
@@ -188,7 +188,7 @@ def prodRoleUsers() {
     return out
 }
 
-/** 正式环境管理员审批门禁（带信息展示、防空说明、拒绝/超时审计）。 */
+/** 生产环境管理员审批门禁（带信息展示、防空说明、拒绝/超时审计）。 */
 def require(Map cfg = [:]) {
     def project = (cfg.project ?: env.JOB_BASE_NAME ?: env.JOB_NAME ?: 'app').toString()
     def target = (cfg.target ?: env.CD_PROD_TARGET ?: 'prod').toString()
@@ -233,7 +233,7 @@ def require(Map cfg = [:]) {
     def allowed = approvers()
     if (!allowed) {
         env.CD_PROD_APPROVAL_STATUS = 'BLOCKED_NO_APPROVER'
-        error('没有可批准正式发布的管理员账号。请检查全局 admin 角色或任务「正式环境发布」权限。')
+        error('没有可批准正式发布的管理员账号。请检查全局 admin 角色或任务「生产环境发布」权限。')
     }
     def allowedList = allowed.split(',').collect { it.trim() }.findAll { it }
 
@@ -378,11 +378,11 @@ def assertApproved(Map cfg = [:]) {
             releaseNote   : normalizeNote(env.CD_RELEASE_NOTE),
             reason        : "禁止直接从阶段「${restartedOrigin}」Restart 以跳过审批",
         ])
-        error("禁止通过 Restart from Stage 直接从「${restartedOrigin}」执行正式部署（会跳过审批）。请改选审批阶段重新审批。")
+        error("禁止通过 Restart from Stage 直接从「${restartedOrigin}」执行部署生产（会跳过审批）。请改选审批阶段重新审批。")
     }
 
     if (env.CD_PROD_APPROVED != 'true' || !(env.CD_PROD_APPROVER_ID ?: '').toString().trim()) {
-        error('未通过管理员审批（缺少审批记录），禁止执行正式环境部署。')
+        error('未通过管理员审批（缺少审批记录），禁止执行生产环境部署。')
     }
     // 审批绑定：sha / 生产目标 / 镜像（可得时含 digest）必须和审批时一致
     def mismatch = []
@@ -415,7 +415,7 @@ def assertApproved(Map cfg = [:]) {
         error("审批对象已变化（${mismatch.join('；')}），请重新审批。")
     }
     if (!isValidNote(env.CD_RELEASE_NOTE)) {
-        error('缺少有效的「发布说明」，禁止执行正式环境部署。')
+        error('缺少有效的「发布说明」，禁止执行生产环境部署。')
     }
 }
 

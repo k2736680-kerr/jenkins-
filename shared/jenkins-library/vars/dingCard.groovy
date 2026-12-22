@@ -224,7 +224,7 @@ def failureLine(build) {
                 return
             }
             // 审批提示里有「失败」二字，不是原因
-            if (s.contains('正式环境发布权限') || s.contains('不需要请 Abort') || s.contains('库表迁移不自动')) {
+            if (s.contains('生产环境发布权限') || s.contains('不需要请 Abort') || s.contains('库表迁移不自动')) {
                 return
             }
             def useful = s.contains('失败') || low.contains('error') || low.contains('failure') || low.contains('exit code') || s.contains('Exception') ||

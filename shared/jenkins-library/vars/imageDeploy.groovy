@@ -13,7 +13,7 @@ def call(Map img, String envName) {
     if (!image) {
         error("没有 ${envName} 的镜像名（构建阶段没有跑或失败）")
     }
-    // enableProd=false 时正式环境不必有 host / sshCredential / publishPort，也不部署。
+    // enableProd=false 时生产环境不必有 host / sshCredential / publishPort，也不部署。
     if (envName == 'prod' && img.enableProd == false) {
         echo "enableProd=false，跳过正式"
         return
@@ -266,7 +266,7 @@ def preview(Map img, String envName) {
         }
     }
 }
-/** 测试 / 备用环境要替换的正式端口：业务仓 compose 写死正式口时用。正式环境或端口相同返回空。 */
+/** 测试 / 备用环境要替换的正式端口：业务仓 compose 写死正式口时用。生产环境或端口相同返回空。 */
 def portFrom(Map img, String envName) {
     def prodPort = img.envs?.prod?.publishPort?.toString()
     def mine = img.envs?.get(envName)?.publishPort?.toString()

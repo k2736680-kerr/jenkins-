@@ -25,7 +25,7 @@
 | 10 | 标题和描述格式 | 通过 | `#N 测试发布 · sha7` / `#N 正式发布 · sha7`，字段齐全 |
 | 11 | 发布页 | 通过 | 在一次性 Jenkins（同镜像、真实插件 jpi、两个账号）里：管理员能看到高级选项，普通用户看不到且手工提交 `dryRun` 被拒；生产环境发布说明为空时前端拦截。已清理 |
 | 12 | 新 Jenkinsfile 的 `DRY_RUN` | 通过 | 21 个栈任务 + 5 个 compose 任务逐个 `DRY_RUN` 通过；21 个栈任务另有 `cdEquiv` 有效配置等价校验，无意外差异。前端两个（Vercel / 静态站）在 sandbox 跑过完整流程（Vercel 测试发布成功；静态站构建验证通过，上传受文件夹级凭据限制） |
-| 13 | 页面、钉钉卡片无旧术语 | 通过（代码层） | 库、插件、init 脚本、文档里只剩兼容别名（`opsParams.legacyActions`、`cdResolveTrack` 旧 ENV 值、`prodApprovalGate` 旧阶段名） |
+| 13 | 页面、钉钉卡片无旧术语 | 通过（代码层；切换后补扫：库错误提示 `正式环境`、插件权限名 `正式环境发布` 已改为「生产环境发布」，插件待下次发布生效） | 库、插件、init 脚本、文档里只剩兼容别名（`opsParams.legacyActions`、`cdResolveTrack` 旧 ENV 值、`prodApprovalGate` 旧阶段名） |
 
 回滚演练：mirror 上 `master` 合并 `feat/platform-unify`（`--no-ff`）后 `git revert -m 1` 得到的树与原 `master` 完全一致（树哈希相同）；任务配置恢复用 `jobs.py restore`。
 
@@ -46,5 +46,22 @@
 - `wedata-ci` 仍在 155 上构建镜像，改规范需要业务仓补 `Dockerfile` / compose。
 - `dagster` 没动。
 - 已修复：线上旧 `martech-github-hook.groovy` 触发的任务路径是不存在的 `ad-products/martechmng-be-ci`，已改为 `ad-products/martechmng-be`。
-- Flutter 流水线只做了语法检查和术语（阶段名）修改，没有跑过真实打包。
+- Flutter 已纳入统一标准（库 `2309aff`）：参数走 `cdParams(stack:'flutter')`、状态走 `cdStatus`、阶段名统一、新增 `DRY_RUN`（只检出并校验签名凭据）。4 个 Flutter 任务 `DRY_RUN` 通过；**真实打包 / 上传 / 上架没有用新脚本重跑过**（会上传内测轨并发通知），第一次真实 Flutter 发布时留意。
+- 审计字段 `trigger=timer|ops`：目前没有定时任务，未实现；出现定时发布时再补。
+- 4 台 Windows 打包节点（10.0.10.204/205 的独立 Jenkins）离线是否保留，待业务确认。
 - 前端 `frontendStatic` 的真实上传 / CDN 校验用的是文件夹级凭据，sandbox 没法跑（构建验证阶段已通过）。
+
+## SRE 需求对照（`下面这份可以直接发给SRE` 逐条）
+
+| 需求 | 状态 | 说明 |
+|---|---|---|
+| 1 接入配置 5～10 字段、三层配置 | 完成 | `cdCore` + `resources/cd/{company,stacks,targets}.yaml`；Flutter 9～11 个（含凭据 ID，见通用规则 25） |
+| 2 发布参数统一为 ENV / BRANCH / RELEASE_NOTE | 完成 | `cdParams` 统一生成，Flutter 同走；`FORCE_BUILD` / `BACKUP_ONLY` / `DRY_RUN` 只给管理员；`HEAD_SHA` 等是内部参数；前端校验在插件发布页 |
+| 3 阶段精简 | 完成 | 测试 4 个、生产 6 个，PR 合并 / 通知 / 复用镜像 / 备用服为内部步骤；Flutter 为 构建验证 → 发布审批 → 部署生产 |
+| 4 前端、compose 模板；Flutter 合入 master | 完成 | `frontendCdPipeline`、`composeStackPipeline`；4 个 Flutter 任务改引用 `@master`，不再有 `feat/flutter-cd` 库引用 |
+| 5 状态与标题 | 完成 | `cdStatus` 八种状态、`#N 测试发布 · sha7` / `#N 正式发布 · sha7`；审批等待与构建耗时分开记（`approvalWaitSec`）；martechmng-fe #9、vega-server #34 类问题由 `post` 兜底 |
+| 6 审批、重试、审计 | 完成（见遗留） | 审批绑定 sha / 目标 / 镜像 / digest，审计三路落盘并有告警，正式发布审计目录独立保留；`timer`/`ops` 触发来源未做 |
+| 7 中文化与术语 | 完成 | 术语表见通用规则；插件权限名待下次发布 `jenkins-platform` 生效 |
+| 8 目录显示名与保留 20 次 | 完成 | `display-and-keep.py`；URL 与内部 ID 不变 |
+| 9 构建资源 | 部分 | Controller 0 执行器、Linux 池保持；Windows 节点待业务确认 |
+| Issue #1～#5 | 修复并线上 | 随 `849746c` 起合入 `master`，GitHub master = `2309aff` |

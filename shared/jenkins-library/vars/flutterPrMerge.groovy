@@ -5,7 +5,7 @@
 //   2. 0 个待合并 PR：打印提示后返回 merged=false，流水线继续构建当前 targetBranch。
 //   3. >1 个待合并 PR：为防误合直接报错中止，提示先清理或关闭多余 PR。
 //   4. 仅 1 个待合并 PR：
-//      - track == 'prod' 且 requireApproval=false：校验触发人必须具备本任务「正式环境发布（ProdRelease）」权限（或 admin）。
+//      - track == 'prod' 且 requireApproval=false：校验触发人必须具备本任务「生产环境发布（ProdRelease）」权限（或 admin）。
 //      - track == 'test' 且 requireApproval=false：校验必须由真实登录用户触发。
 //      - requireApproval=true：弹人工确认框选择「合并」或「跳过合并」（prod 仍限制 submitter）。
 //   5. 调用 GitHub API PUT /repos/{owner}/{repo}/pulls/{number}/merge（默认 merge 方式，带 headSha 乐观锁），
@@ -97,7 +97,7 @@ PR：#${pr.number} ${pr.title}
         ]
         if (track == 'prod') {
             if (!allowedStr) {
-                error('没有可批准正式发布的账号。请在任务权限里授予「正式环境发布」。')
+                error('没有可批准正式发布的账号。请在任务权限里授予「生产环境发布」。')
             }
             inputArgs.submitter = allowedStr
         }
@@ -128,7 +128,7 @@ PR：#${pr.number} ${pr.title}
             }
         }
         if (!isAllowed) {
-            error("检测到待合并 PR #${pr.number}（${pr.headLabel} → ${targetBranch}），当前发起人（${opsAction.starterName()}）无本任务「正式环境发布（ProdRelease）」权限，拒绝自动合并到 ${targetBranch}。")
+            error("检测到待合并 PR #${pr.number}（${pr.headLabel} → ${targetBranch}），当前发起人（${opsAction.starterName()}）无本任务「生产环境发布（ProdRelease）」权限，拒绝自动合并到 ${targetBranch}。")
         }
     } else {
         if (!uid) {

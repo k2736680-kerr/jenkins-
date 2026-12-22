@@ -21,9 +21,11 @@
 | Windows 打包 Jenkins | `10.0.10.204:8082`、`10.0.10.205:8082`（固件打包，独立实例）；钉钉登录 + 本地账号，脚本见 `shared/jenkins-init/win-*.groovy`，说明见 `shared/docs/访问凭据与登录方式.md` 2.5 |
 | 插件 martech-ops-report | 源码维护在 `Ad-Quanta/jenkins-platform`（本仓 `shared/jenkins-ops-report/` 为快照），由 `jenkins-platform` 流水线编译并更新到 155 `plugins/martech-ops-report.jpi` |
 
-任务清单（以 Jenkins 线上为准，2026-12-22 只读核对 39 个任务）：`ad-products/` 下 activity-core、activity-web、adoptrack-auth、alnair、martechmng-be、martechmng-fe、membership-core（`altair` 当前为空文件夹）；`ai-products/python-insight`；`app-products/` 下 flutter-ci、auro-talk/{android,ios}、stepfit/{android,ios}（Flutter，走 `flutterAndroidPipeline` / `flutterIosPipeline`）、mediation-sdk/{android,ios}（SCM）；`biz-products/` 下 alphecca-grpc、crp-server、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api、`sirius/` 下 sirius-grpc、sirius-proxy、`spica/` 下 spica、spica-go、`vega/` 下 vega-api、vega-server；`middleware/` 下 bytebase、dagster、jenkins-platform、jumpserver、magpie、new-api、seaweedfs、wedata-ci、wedata-insight。
+任务清单（以 Jenkins 线上为准，2026-12-22 只读核对 39 个任务）：`ad-products/` 下 activity-core、activity-web、adoptrack-auth、alnair、martechmng-be、martechmng-fe、membership-core（`altair` 当前为空文件夹）；`ai-products/python-insight`；`app-products/` 下 flutter-ci、auro-talk/{android,ios}、stepfit/{android,ios}（Flutter，走 `flutterAndroidPipeline` / `flutterIosPipeline`，参数、状态、审批、审计与其他栈一致，规则 26）、mediation-sdk/{android,ios}（SCM）；`biz-products/` 下 alphecca-grpc、crp-server、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api、`sirius/` 下 sirius-grpc、sirius-proxy、`spica/` 下 spica、spica-go、`vega/` 下 vega-api、vega-server；`middleware/` 下 bytebase、dagster、jenkins-platform、jumpserver、magpie、new-api、seaweedfs、wedata-ci、wedata-insight。
 
 按模板分类：Go / PHP / Python / Next 业务服务 = `<栈>CdPipeline`（`cdCore` 薄入口）；前端 activity-web、martechmng-fe = `frontendCdPipeline`；bytebase、jumpserver、magpie、new-api、wedata-insight = `composeStackPipeline`；jenkins-platform、seaweedfs、wedata-ci、dagster 是各自的脚本（wedata-ci 仍在 155 构建，要改需业务仓配合；dagster 未动）。所有任务共用 `jenkins-library@master`。
+
+**目录显示名**：只改显示名不改 name / URL（广告业务、AI 业务、移动应用、业务服务、基础设施；Auro Talk、StepFit、Mediation SDK、Sirius、Spica、Vega；任务 Android / iOS），所有任务保留 20 次构建，见通用规则 28。
 
 **改文件夹名或移动任务后**，要同步：角色范围（Role Strategy）、`martech-github-hook.groovy` 里的任务路径、文档。
 

@@ -79,6 +79,12 @@ node('build') {
                 '''
             }
 
+            if (params.DRY_RUN == true || params.DRY_RUN?.toString() == 'true') {
+                echo 'DRY_RUN：只检出并校验仓库，不编译、不打包、不审批、不更新 155'
+                currentBuild.description = "演练完成｜${reqBranch}｜${sha7}"
+                return
+            }
+
             stage('编译插件并打包镜像') {
                 writeFile file: '.docker-push-repair.sh', text: libraryResource('scripts/docker-push-repair.sh')
                 withCredentials([usernamePassword(credentialsId: REGISTRY_CRED, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {

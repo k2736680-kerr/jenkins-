@@ -83,7 +83,7 @@ def call(Map cfg = [:]) {
             skipDefaultCheckout()
         }
         stages {
-            stage('验证与构建') {
+            stage('构建验证') {
                 agent { label "${agentLabel}" }
                 options { timeout(time: timeoutMin, unit: 'MINUTES') }
                 steps {
@@ -118,6 +118,28 @@ def call(Map cfg = [:]) {
                             )
                         }
 
+                        env.CD_DRY_RUN = (params['DRY_RUN'] == true || params['DRY_RUN']?.toString() == 'true') ? 'true' : 'false'
+                        if (env.CD_DRY_RUN == 'true') {
+                            echo 'DRY_RUN：只检出并检查配置和凭据，不合并 PR、不构建、不上传、不审批'
+                            goCheckout(repo: repo, credentialsId: credentialsId, branch: useBranch)
+                            cdStatus.update('构建中')
+                            if (!fileExists('pubspec.yaml')) {
+                                error('DRY_RUN 发现问题：业务仓根目录缺少 pubspec.yaml')
+                            }
+                            withCredentials([
+                                usernamePassword(credentialsId: registryCredential, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD'),
+                                file(credentialsId: keystoreCred, variable: 'KEYSTORE_FILE'),
+                                string(credentialsId: storePassCred, variable: 'ANDROID_STORE_PASSWORD'),
+                                string(credentialsId: keyPassCred, variable: 'ANDROID_KEY_PASSWORD'),
+                                file(credentialsId: playServiceAccCred, variable: 'PLAY_JSON_FILE'),
+                            ]) {
+                                echo '凭据均可取到（签名库、签名口令、Play 服务账号、镜像仓库）'
+                            }
+                            echo "有效配置摘要 project=${projectName} package=${packageName} track=${resolvedTrack.track} branch=${useBranch} enableProd=${enableProd} autoMergePr=${autoMergePr}"
+                            echo 'DRY_RUN OK'
+                            return
+                        }
+
                         def forceBuild = (params['FORCE_BUILD'] == true || params['FORCE_BUILD']?.toString() == 'true')
                         def shouldUploadInternal = (resolvedTrack.track == 'test' && uploadTestTrack) ||
                             (resolvedTrack.track == 'prod' && uploadProdInternalFirst)
@@ -145,6 +167,7 @@ def call(Map cfg = [:]) {
                         }
 
                         goCheckout(repo: repo, credentialsId: credentialsId, branch: useBranch, headSha: checkoutHeadSha)
+                        cdStatus.update('构建中')
 
                         try {
                             sh 'rm -rf .ci-flutter-tmp && mkdir -p .ci-flutter-tmp/fastlane && chmod 700 .ci-flutter-tmp'
@@ -383,9 +406,8 @@ CONTAINER_EOF
 
                             env.CD_BUILD_OK = 'true'
                             env.CD_VERIFY_OK = 'true'
-                            currentBuild.displayName = "#${env.BUILD_NUMBER} ${resolvedTrack.track} v${env.FLUTTER_VERSION_NAME}(${env.FLUTTER_VERSION_CODE}) ${env.GIT_SHA}"
-                            def prTag = env.CD_MERGED_PR ? "｜合PR ${env.CD_MERGED_PR}" : ''
-                            currentBuild.description = "${projectName} Android｜${useBranch}${prTag}｜v${env.FLUTTER_VERSION_NAME} (${env.FLUTTER_VERSION_CODE})｜${env.GIT_AUTHOR}"
+                            env.CD_DESC_EXTRA = "版本 v${env.FLUTTER_VERSION_NAME} (${env.FLUTTER_VERSION_CODE})" + (env.CD_MERGED_PR ? "｜合并 PR ${env.CD_MERGED_PR}" : '')
+                            cdStatus.update((enableProd && resolvedTrack.track == 'prod') ? '待审批' : '构建中')
                         } finally {
                             sh 'rm -rf .ci-flutter-tmp android/key.properties android/upload-keystore.jks'
                         }
@@ -404,7 +426,7 @@ CONTAINER_EOF
                     script {
                         def allowed = opsAction.prodApprovers()
                         if (!allowed) {
-                            error('没有可批准正式发布的账号。请在任务权限里授予「正式环境发布」。')
+                            error('没有可批准发布的账号。请在任务权限里授予「生产环境发布」，或使用全局 admin。')
                         }
                         if (notify) {
                             node("${agentLabel}") {
@@ -423,7 +445,7 @@ CONTAINER_EOF
                                         ['提交', "${env.GIT_SHA} (${env.CD_BRANCH})"],
                                         ['说明', env.GIT_SUBJECT],
                                     ],
-                                    tip         : '确认内测验证无误后，到 Jenkins 点「发布 Google Play 正式轨」并选择灰度比例。',
+                                    tip         : '确认内测验证无误后，到 Jenkins 点「批准发布」并选择灰度比例。',
                                     atKeys      : [],
                                 ])
                             }
@@ -434,7 +456,7 @@ CONTAINER_EOF
                             target      : 'Google Play 正式轨',
                             branch      : env.CD_BRANCH,
                             version     : "v${env.FLUTTER_VERSION_NAME} (${env.FLUTTER_VERSION_CODE}) / ${env.GIT_SHA}",
-                            ok          : '发布 Google Play 正式轨',
+                            ok          : '批准发布',
                             timeoutHours: approvalHours,
                             extraNotice : "作者：${displayOr(env.GIT_AUTHOR, '未知')}\n提交说明：${env.GIT_SUBJECT}",
                             parameters  : [
@@ -449,12 +471,13 @@ CONTAINER_EOF
                         def approver = approved.approver
                         def rollout = (res instanceof Map) ? displayOr(res['ROLLOUT'], rolloutChoices[0]) : rolloutChoices[0]
                         env.FLUTTER_PLAY_ROLLOUT = rollout
-                        currentBuild.displayName = "#${env.BUILD_NUMBER} ${approver} Play(${rollout}) v${env.FLUTTER_VERSION_NAME}(${env.FLUTTER_VERSION_CODE})"
+                        env.CD_DESC_EXTRA = "版本 v${env.FLUTTER_VERSION_NAME} (${env.FLUTTER_VERSION_CODE})｜Play 灰度 ${rollout}" + (env.CD_MERGED_PR ? "｜合并 PR ${env.CD_MERGED_PR}" : '')
+                        cdStatus.update('部署中')
                     }
                 }
             }
 
-            stage('发布 Google Play 正式轨') {
+            stage('部署生产') {
                 when {
                     beforeAgent true
                     expression {
@@ -465,7 +488,7 @@ CONTAINER_EOF
                 options { timeout(time: 30, unit: 'MINUTES') }
                 steps {
                     script {
-                        prodApprovalGate.assertApproved(deployStage: '发布 Google Play 正式轨', project: "${projectName}-android")
+                        prodApprovalGate.assertApproved(project: "${projectName}-android")
                         env.CD_ENV_LABEL = '正式'
                         unstash stashName
                         try {
@@ -519,7 +542,6 @@ CONTAINER_EOF
                             }
 
                             env.CD_PROD_DEPLOYED = 'true'
-                            currentBuild.description = "${projectName} Android 正式发布(${env.FLUTTER_PLAY_ROLLOUT})｜v${env.FLUTTER_VERSION_NAME} (${env.FLUTTER_VERSION_CODE})｜批准 ${displayOr(env.CD_PROD_APPROVER, '未知')}"
                         } finally {
                             sh 'rm -rf .ci-flutter-tmp'
                         }
@@ -530,7 +552,15 @@ CONTAINER_EOF
         post {
             success {
                 script {
-                    if (!notify || currentBuild.result == 'NOT_BUILT') {
+                    if (currentBuild.result == 'NOT_BUILT') {
+                        return
+                    }
+                    if (env.CD_DRY_RUN == 'true') {
+                        currentBuild.description = "演练完成｜${env.CD_BRANCH ?: ''}｜${(env.GIT_SHA ?: '').take(7)}"
+                        return
+                    }
+                    cdStatus.finish('success')
+                    if (!notify) {
                         return
                     }
                     def ver = env.FLUTTER_VERSION_NAME ? "v${env.FLUTTER_VERSION_NAME} (${env.FLUTTER_VERSION_CODE})" : ''
@@ -581,6 +611,7 @@ CONTAINER_EOF
             }
             failure {
                 script {
+                    cdStatus.finish('failure')
                     if (!notify) {
                         return
                     }
@@ -609,6 +640,7 @@ CONTAINER_EOF
             }
             aborted {
                 script {
+                    cdStatus.finish('aborted')
                     if (!notify) {
                         return
                     }
@@ -619,7 +651,7 @@ CONTAINER_EOF
                             project     : "${projectName}-android",
                             result      : 'cancel',
                             envName     : "${env.CD_BRANCH ?: 'android'}·已取消",
-                            headline    : "【Android】已取消发布（${env.CD_BUILD_OK == 'true' ? '停在正式审批' : '停在构建阶段'}）",
+                            headline    : "【Android】${cdStatus.label('aborted')}（${env.CD_BUILD_OK == 'true' ? '停在发布审批' : '停在构建阶段'}）",
                             whoLabel    : '发起人',
                             who         : displayOr(env.STARTER, '系统'),
                             rows        : [

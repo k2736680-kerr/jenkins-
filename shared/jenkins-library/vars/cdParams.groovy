@@ -20,7 +20,9 @@ def call(Map cfg = [:]) {
         choice(
             name: 'ENV',
             choices: ['test', 'prod'],
-            description: "test=测试环境，prod=生产环境。生产环境分支固定为 ${prodBranch}，且仍先部署测试环境、再经管理员发布审批"
+            description: (stack == 'flutter')
+                ? "test=测试环境（测试轨 / 内测）；prod=生产环境。生产环境分支固定为 ${prodBranch}，先构建验证、再经管理员发布审批后上架"
+                : "test=测试环境，prod=生产环境。生产环境分支固定为 ${prodBranch}，且仍先部署测试环境、再经管理员发布审批"
         ),
         string(
             name: 'BRANCH',

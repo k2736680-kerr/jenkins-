@@ -2,7 +2,7 @@
 // 使用线上已有的 @master 共享库，不依赖 155 mirror 先拉新分支。
 @Library('jenkins-library@master') _
 
-properties([parameters(flutterParams(testBranch: 'feat/flutter-cd', prodBranch: 'master'))])
+properties([parameters(goParams(testBranch: 'feat/flutter-cd', prodBranch: 'master'))])
 
 def PROJECT_NAME = 'flutter-ci'
 def REPO_URL = 'https://github.com/Ad-Quanta/jenkins-library.git'
