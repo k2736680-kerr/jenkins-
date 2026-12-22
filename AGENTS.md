@@ -74,3 +74,7 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 
 - 155：`ssh -i ~/AutoTestTools/Secrets/Ssh/id_ed25519_jenkins155 -o IdentitiesOnly=yes hadoop@10.0.30.155`。
 - 生产环境 10.0.10.5 只能从 155 的 Jenkins 容器跳，见 `shared/docs/访问凭据与登录方式.md`。
+
+## 重启后必查
+
+每次重启 Jenkins（含 `jenkins-platform` 发布插件）之后，查 `config.xml` 里 `ProdRelease`（约 26）和 `TestRelease`（约 47）还在不在，或看日志 `[role-guard]`；丢了项目管理员批不了发布。恢复办法见 `shared/docs/权限分配说明.md`「权限丢失时恢复」。
