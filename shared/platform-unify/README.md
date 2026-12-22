@@ -19,7 +19,7 @@
 | 4 | 审批拒绝 / 人工停止 / 部署失败 | 通过（部署失败为单元测试） | 弹窗 Abort → `审批拒绝`（记操作人）；停止按钮 → `人工取消`（审计 `CANCELLED`，不记审批人）；`CdStatusTest` 覆盖「发布失败」 |
 | 5 | ENV 缺省 / 空白 / 测试服 / prod / abc | 通过 | `CdResolveTrackTest`；`abc` 在检出前中文报错 |
 | 6 | 不写 prodBranch：Go、Python = master，PHP、Next = main | 通过 | 默认值来自 `stacks/*.yaml`，页面和执行一致（`CdConfigTest`） |
-| 7 | 审计三路失败 | 部分通过 | 集中目录（第 2 路）写失败：`PROD_AUDIT_WRITE_FAILED sink=2`，构建 UNSTABLE，钉钉告警缺凭据时只记日志；第 1 路（任务目录）和第 3 路（归档）代码对称，未能在 sandbox 制造不可写 |
+| 7 | 审计三路失败 | 通过 | 三路分别模拟（临时任务，已删除）：第 1 路（任务目录）、第 2 路（集中目录，`CD_AUDIT_DIR` 指向不可写）、第 3 路（归档 `prod-release-audit.json`）写失败，各自输出 `PROD_AUDIT_WRITE_FAILED sink=N`，构建 UNSTABLE，钉钉告警一次；其余两路仍写入，部署结果不被改判 |
 | 8 | `Restart from Stage` →「部署生产」被拦 | 未实测 | 只有跑过「部署生产」的构建才能从该阶段重启，而那必须有人点过批准；代码路径 `assertApproved` → `BLOCKED_RESTART_BYPASS` 已复核。切换后第一次真实生产发布若失败，顺手验证 |
 | 9 | 审批后镜像 digest / sha 变化 | 通过 | sandbox 任务 `ac-gate` 模拟审批后的 env：digest 或 sha 不一致都 `BLOCKED_APPROVAL_MISMATCH`，一致则放行 |
 | 10 | 标题和描述格式 | 通过 | `#N 测试发布 · sha7` / `#N 正式发布 · sha7`，字段齐全 |
@@ -60,7 +60,7 @@
 | 3 阶段精简 | 完成 | 测试 4 个、生产 6 个，PR 合并 / 通知 / 复用镜像 / 备用服为内部步骤；Flutter 为 构建验证 → 发布审批 → 部署生产 |
 | 4 前端、compose 模板；Flutter 合入 master | 完成 | `frontendCdPipeline`、`composeStackPipeline`；4 个 Flutter 任务改引用 `@master`，不再有 `feat/flutter-cd` 库引用 |
 | 5 状态与标题 | 完成 | `cdStatus` 八种状态、`#N 测试发布 · sha7` / `#N 正式发布 · sha7`；审批等待与构建耗时分开记（`approvalWaitSec`）；martechmng-fe #9、vega-server #34 类问题由 `post` 兜底 |
-| 6 审批、重试、审计 | 完成（见遗留） | 审批绑定 sha / 目标 / 镜像 / digest，审计三路落盘并有告警，正式发布审计目录独立保留；`timer`/`ops` 触发来源未做 |
+| 6 审批、重试、审计 | 完成（`timer`/`ops` 触发来源未做，见遗留） | 审批绑定 sha / 目标 / 镜像 / digest，审计三路落盘并有告警，正式发布审计目录独立保留；`timer`/`ops` 触发来源未做 |
 | 7 中文化与术语 | 完成 | 术语表见通用规则；插件权限名待下次发布 `jenkins-platform` 生效 |
 | 8 目录显示名与保留 20 次 | 完成 | `display-and-keep.py`；URL 与内部 ID 不变 |
 | 9 构建资源 | 部分 | Controller 0 执行器、Linux 池保持；Windows 节点待业务确认 |
