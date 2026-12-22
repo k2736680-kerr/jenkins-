@@ -1,0 +1,103 @@
+@Library('jenkins-library@master') _
+
+pipeline {
+  options {
+    timeout(time: 45, unit: 'MINUTES')
+    disableConcurrentBuilds()
+    buildDiscarder(logRotator(numToKeepStr: '10'))
+  }
+  agent none
+  parameters {
+    choice(name: 'TARGET', choices: ['all', 'control', 'volumes'], description: 'Deploy scope')
+    text(name: 'RELEASE_NOTE', defaultValue: '', description: '【正式部署必填】本次 SeaweedFS 变更内容、影响范围及风险说明（不得为空或仅空白字符）')
+  }
+  environment {
+    STACK_DIR = '/data/stacks/seaweedfs'
+    CONTROL_CRED = 'martech-test-ssh'
+    CONTROL_HOST = '10.0.30.155'
+    WORKER_CRED = 'prod-deploy-ssh'
+  }
+  stages {
+    stage('校验发布说明') {
+      steps {
+        script {
+          env.STARTER = opsAction.starterName()
+          env.CD_TRACK = 'prod'
+          env.CD_BRANCH = "TARGET=${params.TARGET}"
+          env.CD_PROD_TARGET = "SeaweedFS (${params.TARGET})"
+          prodApprovalGate.validateReleaseNote(
+            project: 'seaweedfs',
+            target : env.CD_PROD_TARGET,
+            branch : env.CD_BRANCH,
+          )
+        }
+      }
+    }
+    stage('审批正式') {
+      steps {
+        script {
+          prodApprovalGate.require(
+            project     : 'seaweedfs',
+            target      : env.CD_PROD_TARGET,
+            branch      : env.CD_BRANCH,
+            version     : params.TARGET,
+            ok          : '发布正式服',
+            timeoutHours: 24,
+            extraNotice : 'SeaweedFS 基础设施部署，涉及 155 控制面和/或 worker 节点；拒绝或取消不会执行。',
+          )
+        }
+      }
+    }
+    stage('Control plane') {
+      when { expression { params.TARGET in ['all', 'control'] } }
+      agent { label 'build' }
+      steps {
+        script {
+          prodApprovalGate.assertApproved(deployStage: ['Control plane', 'Volume nodes'], project: 'seaweedfs')
+        }
+        withCredentials([sshUserPrivateKey(credentialsId: env.CONTROL_CRED, keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+          sh '''
+            set -euo pipefail
+            ssh -i "$SSH_KEY" -p 22 -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 "$SSH_USER@$CONTROL_HOST" "cd $STACK_DIR && MODE=control bash deploy.sh $STACK_DIR"
+            curl -fsS "http://$CONTROL_HOST:19333/dir/status?pretty=y" | head -n 30
+          '''
+        }
+      }
+    }
+    stage('Volume nodes') {
+      when { expression { params.TARGET in ['all', 'volumes'] } }
+      agent { label 'build' }
+      steps {
+        script {
+          prodApprovalGate.assertApproved(deployStage: ['Control plane', 'Volume nodes'], project: 'seaweedfs')
+        }
+        withCredentials([sshUserPrivateKey(credentialsId: env.WORKER_CRED, keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+          sh '''
+            set -euo pipefail
+            for ip in 10.0.30.2 10.0.30.3 10.0.30.4 10.0.30.5 10.0.30.6; do
+              ssh -i "$SSH_KEY" -p 22 -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 "deploy@$ip" "cd /data/stacks/seaweedfs && MODE=volume HOST_IP=$ip bash deploy.sh /data/stacks/seaweedfs $ip"
+            done
+          '''
+        }
+      }
+    }
+    stage('Verify') {
+      when { expression { params.TARGET in ['all', 'control', 'volumes'] } }
+      agent { label 'build' }
+      steps {
+        sh '''
+          set -euo pipefail
+          count=$(curl -fsS "http://10.0.30.155:19333/dir/status?pretty=y" | grep -c PublicUrl || true)
+          echo volume_nodes=$count
+          test "$count" -ge 5
+          curl -fsS http://10.0.30.155:18888 >/dev/null
+        '''
+      }
+    }
+  }
+  post {
+    success { script { prodApprovalGate.recordResult('SUCCESS', [project: 'seaweedfs']) } }
+    failure { script { prodApprovalGate.recordResult('FAILURE', [project: 'seaweedfs']) } }
+    aborted { script { prodApprovalGate.recordResult('ABORTED', [project: 'seaweedfs']) } }
+  }
+}

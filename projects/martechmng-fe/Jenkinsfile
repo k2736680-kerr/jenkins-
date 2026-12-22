@@ -1,0 +1,198 @@
+// Jenkins 任务 ad-products/martechmng-fe 的流水线脚本快照（2026-12-17 线上中文化更新后归档）。改线上以 Jenkins 为准。
+@Library('jenkins-library@master') _
+
+@NonCPS
+String vercelDeploymentId(String payload, String environment) {
+    def deployments = new groovy.json.JsonSlurper().parseText(payload)
+    def deployment = deployments.find { it.creator.login == 'vercel[bot]' && it.environment == environment }
+    return deployment?.id?.toString()
+}
+
+@NonCPS
+String vercelDeploymentState(String payload) {
+    def statuses = new groovy.json.JsonSlurper().parseText(payload)
+    return statuses ? statuses[0].state.toString() : 'pending'
+}
+
+pipeline {
+    agent { label 'build' }
+    options {
+        disableConcurrentBuilds()
+        skipDefaultCheckout()
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+    }
+    parameters {
+        choice(
+            name: 'ENV',
+            choices: ['test', 'prod'],
+            description: 'test → 测试环境（Vercel Preview，对应 test 分支）；prod → 正式环境（Vercel Production，对应 master 分支，需填写发布说明并经管理员审批）'
+        )
+        text(
+            name: 'RELEASE_NOTE',
+            defaultValue: '',
+            description: '【正式发布必填】本次发布的功能变更、修复内容、影响范围及风险说明（不得为空或仅空白字符；测试环境无需填写）'
+        )
+    }
+    stages {
+        stage('获取发布版本') {
+            options { timeout(time: 10, unit: 'MINUTES') }
+            steps {
+                script {
+                    if (!(params.ENV in ['test', 'prod'])) {
+                        error("不支持的发布环境：${params.ENV}")
+                    }
+                    env.STARTER = opsAction.starterName()
+                    env.CD_TRACK = params.ENV
+                    env.CD_BRANCH = params.ENV == 'prod' ? 'master' : 'test'
+                    env.CD_ENV_LABEL = params.ENV == 'prod' ? '正式' : '测试'
+                    env.CD_PROD_TARGET = 'Vercel Production'
+                    if (params.ENV == 'prod') {
+                        prodApprovalGate.validateReleaseNote(
+                            project: 'martechmng-fe',
+                            target : env.CD_PROD_TARGET,
+                            branch : env.CD_BRANCH,
+                        )
+                    }
+                }
+                dir('release') {
+                    deleteDir()
+                    withCredentials([gitUsernamePassword(credentialsId: 'github-token', gitToolName: 'Default')]) {
+                        sh '''#!/bin/bash
+set -euo pipefail
+git init --quiet
+git remote add source https://github.com/Ad-Quanta/martechmng-fe.git
+git remote add vercel https://github.com/zenglinx/martechmng-fe.git
+git fetch --no-tags source "refs/heads/$CD_BRANCH:refs/remotes/source/$CD_BRANCH"
+git fetch --no-tags vercel "refs/heads/$CD_BRANCH:refs/remotes/vercel/$CD_BRANCH"
+'''
+                    }
+                    script {
+                        env.SOURCE_SHA = sh(returnStdout: true, script: 'git rev-parse "source/$CD_BRANCH"').trim()
+                        env.GIT_SHA = env.SOURCE_SHA
+                        env.GIT_SUBJECT = sh(returnStdout: true, script: 'git show -s --format=%s "$SOURCE_SHA"').trim()
+                        env.GIT_AUTHOR = sh(returnStdout: true, script: 'git show -s --format=%an "$SOURCE_SHA"').trim()
+                        def shortSha = env.SOURCE_SHA.take(8)
+                        currentBuild.displayName = params.ENV == 'prod'
+                            ? "#${env.BUILD_NUMBER} 待审批正式 ${env.SOURCE_SHA.take(7)}"
+                            : "#${env.BUILD_NUMBER} 测试部署 ${env.SOURCE_SHA.take(7)}"
+                        currentBuild.description = "${env.CD_ENV_LABEL} · ${shortSha}｜作者 ${env.GIT_AUTHOR}：${env.GIT_SUBJECT}"
+                    }
+                }
+            }
+        }
+        stage('审批正式') {
+            when { expression { params.ENV == 'prod' } }
+            steps {
+                script {
+                    prodApprovalGate.require(
+                        project     : 'martechmng-fe',
+                        target      : env.CD_PROD_TARGET,
+                        branch      : env.CD_BRANCH,
+                        version     : env.SOURCE_SHA.take(8),
+                        ok          : '发布正式服',
+                        timeoutHours: 24,
+                        extraNotice : "仓库：Ad-Quanta/martechmng-fe\n作者：${env.GIT_AUTHOR ?: '未知'}\n提交说明：${env.GIT_SUBJECT ?: ''}",
+                    )
+                    currentBuild.displayName = "#${env.BUILD_NUMBER} 正式发布 ${env.SOURCE_SHA.take(7)}"
+                }
+            }
+        }
+        stage('发布到 Vercel') {
+            steps {
+                script {
+                    if (params.ENV == 'prod') {
+                        prodApprovalGate.assertApproved(deployStage: '发布到 Vercel', project: 'martechmng-fe')
+                    }
+                    env.CD_VERIFY_OK = 'true'
+                }
+                dir('release') {
+                    withCredentials([gitUsernamePassword(credentialsId: 'github-token', gitToolName: 'Default')]) {
+                        sh '''#!/bin/bash
+set -euo pipefail
+git checkout --quiet --detach "vercel/$CD_BRANCH"
+git config user.name 'Frank Zeng'
+git config user.email 'gump.zeng@gmail.com'
+if ! git merge-base --is-ancestor "$SOURCE_SHA" HEAD; then
+    git merge --no-ff --no-edit "$SOURCE_SHA"
+    git push vercel "HEAD:refs/heads/$CD_BRANCH"
+fi
+git rev-parse HEAD > deployment-sha
+'''
+                    }
+                    script {
+                        env.DEPLOY_SHA = readFile('deployment-sha').trim()
+                        def srcShort = env.SOURCE_SHA.take(8)
+                        def dstShort = env.DEPLOY_SHA.take(8)
+                        if (params.ENV == 'prod') {
+                            currentBuild.displayName = "#${env.BUILD_NUMBER} 正式部署 ${env.SOURCE_SHA.take(7)}"
+                            currentBuild.description = "正式 · ${srcShort} → ${dstShort}｜批准 ${env.CD_PROD_APPROVER ?: '未知'}｜作者 ${env.GIT_AUTHOR}：${env.GIT_SUBJECT}"
+                        } else {
+                            currentBuild.displayName = "#${env.BUILD_NUMBER} 测试部署 ${env.SOURCE_SHA.take(7)}"
+                            currentBuild.description = "测试 · ${srcShort} → ${dstShort}｜作者 ${env.GIT_AUTHOR}：${env.GIT_SUBJECT}"
+                        }
+                    }
+                }
+            }
+        }
+        stage('验证 Vercel 部署') {
+            steps {
+                timeout(time: 20, unit: 'MINUTES') {
+                    withCredentials([usernamePassword(credentialsId: 'github-token', usernameVariable: 'GH_USER', passwordVariable: 'GH_TOKEN')]) {
+                        script {
+                            def environment = params.ENV == 'prod' ? 'Production' : 'Preview'
+                            waitUntil(initialRecurrencePeriod: 12000, quiet: true) {
+                                def deployments = sh(returnStdout: true, script: '''#!/bin/bash
+set -eu
+curl -fsS --retry 2 --max-time 25 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/zenglinx/martechmng-fe/deployments?sha=$DEPLOY_SHA"
+''')
+                                def deploymentId = vercelDeploymentId(deployments, environment)
+                                if (!deploymentId) { return false }
+                                def statuses
+                                withEnv(["VERCEL_DEPLOYMENT_ID=" + deploymentId]) {
+                                    statuses = sh(returnStdout: true, script: '''#!/bin/bash
+set -eu
+curl -fsS --retry 2 --max-time 25 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/zenglinx/martechmng-fe/deployments/$VERCEL_DEPLOYMENT_ID/statuses?per_page=1"
+''')
+                                }
+                                def state = vercelDeploymentState(statuses)
+                                def stateZh = [pending: '等待中', queued: '排队中', in_progress: '部署中', success: '成功', failure: '失败', error: '异常', inactive: '已失效'][state] ?: state
+                                echo "Vercel ${env.CD_ENV_LABEL}部署（${environment}） ${env.DEPLOY_SHA.take(8)} 状态：${stateZh}"
+                                if (state in ['failure', 'error', 'inactive']) {
+                                    error("Vercel ${env.CD_ENV_LABEL}部署失败，状态：${stateZh}（${state}）")
+                                }
+                                return state == 'success'
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    post {
+        success {
+            script {
+                if (params.ENV == 'prod') {
+                    prodApprovalGate.recordResult('SUCCESS', [project: 'martechmng-fe', archive: true])
+                }
+                cdNotify(params.ENV == 'prod' ? 'prodDeployed' : 'testAuto', [project: 'martechmng-fe'])
+            }
+        }
+        failure {
+            script {
+                if (params.ENV == 'prod') {
+                    prodApprovalGate.recordResult('FAILURE', [project: 'martechmng-fe', archive: true])
+                }
+                cdNotify('failure', [project: 'martechmng-fe'])
+            }
+        }
+        aborted {
+            script {
+                if (params.ENV == 'prod') {
+                    prodApprovalGate.recordResult('ABORTED', [project: 'martechmng-fe', archive: true])
+                }
+                cdNotify('aborted', [project: 'martechmng-fe'])
+            }
+        }
+    }
+}
