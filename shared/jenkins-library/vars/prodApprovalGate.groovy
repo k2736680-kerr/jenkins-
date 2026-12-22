@@ -123,6 +123,24 @@ def approvers() {
     return ids.collect { it?.toString()?.trim() }.findAll { it && it != 'null' }.unique().join(',')
 }
 
+/** 审批名单转成显示名（用户全名；查不到就原样），供弹窗提示谁能批准。 */
+@NonCPS
+def approverNames(List ids) {
+    def names = []
+    ids.each { id ->
+        def n = id
+        try {
+            def u = hudson.model.User.getById(id.toString(), false)
+            if (u != null && u.fullName) {
+                n = u.fullName
+            }
+        } catch (Throwable ignored) {
+        }
+        names << n.toString()
+    }
+    return names.unique().join('、')
+}
+
 @NonCPS
 def sidText(Object sid) {
     if (sid == null) {
@@ -233,7 +251,7 @@ def require(Map cfg = [:]) {
     def allowed = approvers()
     if (!allowed) {
         env.CD_PROD_APPROVAL_STATUS = 'BLOCKED_NO_APPROVER'
-        error('没有可批准正式发布的管理员账号。请检查全局 admin 角色或任务「生产环境发布」权限。')
+        error('没有可批准生产环境发布的管理员账号。请检查全局 admin 角色或任务「生产环境发布」权限。')
     }
     def allowedList = allowed.split(',').collect { it.trim() }.findAll { it }
 
@@ -247,6 +265,7 @@ def require(Map cfg = [:]) {
     if (extraNotice) {
         lines << extraNotice
     }
+    lines << "可批准人：${approverNames(allowedList)}（其他人点击「批准发布」无效，请联系他们）"
     lines << (cfg.footer != null ? cfg.footer.toString() : '请确认测试环境已验收；失败只回滚镜像，库表不自动回退。')
     def msg = lines.join('\n')
 

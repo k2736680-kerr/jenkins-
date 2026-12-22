@@ -2,5 +2,5 @@
 来源：155 容器内 /var/jenkins_home/jenkins-library-mirror（宿主 /data/volumes/jenkins/jenkins-library-mirror）
 分支：master（2026-12-22 已合入统一重构 feat/platform-unify 及 Flutter 统一；GitHub Ad-Quanta/jenkins-library master 同步）
 快照时间：2026-12-22
-快照提交：2309aff Flutter 纳入统一标准（上一提交 849746c 统一重构合并）
+快照提交：c3adfd0 发布审批弹窗列出可批准人（上一提交 2309aff Flutter 纳入统一标准，849746c 统一重构合并）
 回退标签（mirror）：pre-platform-unify-20261222T053634Z（切换前的 master 7627a9f）
