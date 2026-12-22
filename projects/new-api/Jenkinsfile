@@ -1,0 +1,14 @@
+@Library('jenkins-library@master') _
+
+composeStackPipeline(
+    projectName   : 'new-api',
+    host          : '10.0.30.155',
+    sshUser       : 'hadoop',
+    sshCredential : 'martech-test-ssh',
+    source        : [repo: 'https://github.com/Ad-Quanta/new-api.git', branch: 'main'],
+    images        : [[var: 'NEW_API_IMAGE', repo: 'moyoung-cn-guangzhou.cr.volces.com/service/new-api',
+                      dockerfile: 'docker/Dockerfile', buildArgs: [VERSION: '{sha}']]],
+    composeFile   : 'docker/docker-compose.yaml',
+    envFile       : true,
+    timeoutMinutes: 90,
+)

@@ -35,8 +35,8 @@ import org.kohsuke.stapler.interceptor.RequirePOST;
 
 /**
  * 任务侧栏「配置文件」：
- *   测试服 — 项目用户（Build / TestRelease）可查看 / 下载 / 修改；
- *   正式服 — 仅项目管理员（ProdRelease）或 admin。
+ *   测试环境 — 项目用户（Build / TestRelease）可查看 / 下载 / 修改；
+ *   生产环境 — 仅项目管理员（ProdRelease）或 admin。
  * 目标机信息来自共享库每次构建写的 JOB_DIR/ops-targets.json；用发布用的 SSH 凭据连接。
  * 改动前在目标机 STACK_DIR/.archive/config/ 留备份，写入后 compose up -d --force-recreate 并检查容器。
  * 每次查看、下载、修改记一行到 JOB_DIR/ops-config-audit.log（不记内容，只记 sha256）。
@@ -74,7 +74,7 @@ public class ConfigFileAction implements Action {
         return "config-file";
     }
 
-    /** 兼容旧 jelly：能进页面（至少能管测试服或正式服之一）。 */
+    /** 兼容旧 jelly：能进页面（至少能管测试环境或生产环境之一）。 */
     public boolean canManage() {
         return canAccessAny();
     }
@@ -102,7 +102,7 @@ public class ConfigFileAction implements Action {
         return false;
     }
 
-    /** 页面默认打开的环境：优先测试服（有权限时）。 */
+    /** 页面默认打开的环境：优先测试环境（有权限时）。 */
     public String getDefaultEnv() {
         Map<String, Map<String, String>> t = getTargets();
         if (t.containsKey("test") && canManageEnv("test")) {
@@ -143,7 +143,7 @@ public class ConfigFileAction implements Action {
                     continue;
                 }
                 Map<String, String> t = new LinkedHashMap<>();
-                t.put("label", "test".equals(name) ? "测试服" : "正式服");
+                t.put("label", "test".equals(name) ? "测试环境" : "生产环境");
                 t.put("host", e.optString("host"));
                 t.put("port", e.optString("port", "22"));
                 t.put("user", e.optString("user", "deploy"));
@@ -422,101 +422,6 @@ public class ConfigFileAction implements Action {
                 + "cat \"$F\"\n";
     }
 
-    private static String endpointCheckScript() {
-        return """
-check_endpoints_in_file() {
-  local f="$1" want_name="$2" key val url host rc=0
-  [ -f "$f" ] || return 0
-  command -v curl >/dev/null 2>&1 || return 0
-  local is_yaml=0
-  case "$want_name" in *.yaml|*.yml) is_yaml=1 ;; esac
-
-  while IFS='|' read -r key val; do
-    [ -n "$key" ] || continue
-    [ -n "$val" ] || continue
-    case "$val" in
-      true|false|TRUE|FALSE|null|~|*'${'*|*'__'*) continue ;;
-    esac
-    url=""
-    case "$val" in
-      http://*|https://*|HTTP://*|HTTPS://*) url="$val" ;;
-      *.*)
-        if printf '%s' "$val" | grep -qE '^[A-Za-z0-9.-]+(:[0-9]+)?$'; then
-          url="https://${val}"
-        fi
-        ;;
-    esac
-    [ -n "$url" ] || continue
-    host="${url#*://}"
-    host="${host%%/*}"
-    host="${host##*@}"
-    host="${host%%:*}"
-    case "$host" in
-      ''|localhost|127.0.0.1|0.0.0.0|host.docker.internal) continue ;;
-      *.*) ;;
-      *) continue ;;
-    esac
-
-    rc=0
-    curl -sS --connect-timeout 4 --max-time 6 -o /dev/null "$url" >/dev/null 2>&1 || rc=$?
-    if [ "$rc" -ne 0 ]; then
-      rm -f "$f"
-      case "$host" in
-        *.ivolces.com|*-internal.aliyuncs.com|*-vpc.aliyuncs.com|100.64.*)
-          echo "[config][ERROR] ${key}=${val} 为不可达的云内网 Endpoint（请改用公网域名，如去掉 ivolces / -internal），未写入" >&2
-          ;;
-        *)
-          echo "[config][ERROR] ${key}=${val} 无法连通（curl exit=${rc}，请检查域名或网络），未写入" >&2
-          ;;
-      esac
-      return 5
-    fi
-  done <<EOF
-$(awk -v is_yaml="$is_yaml" '
-function trim(s) { gsub(/^[ \\t\\r]+|[ \\t\\r]+$/, "", s); return s }
-function unquote(s,   q, idx) {
-  s = trim(s)
-  q = substr(s, 1, 1)
-  if (q == "\\"" || q == "\\x27") {
-    s = substr(s, 2)
-    idx = index(s, q)
-    if (idx > 0) return trim(substr(s, 1, idx - 1))
-    return trim(s)
-  }
-  sub(/[ \\t]+#.*$/, "", s)
-  return trim(s)
-}
-/^[ \\t]*#/ || /^[ \\t]*$/ { next }
-{
-  line = $0
-  sub(/\\r$/, "", line)
-  if (is_yaml == 1) {
-    if (match(line, /^[ \\t]*([A-Za-z0-9_]*_)?[Ee][Nn][Dd][Pp][Oo][Ii][Nn][Tt][ \\t]*:[ \\t]*(.*)$/)) {
-      pos = index(line, ":")
-      k = trim(substr(line, 1, pos - 1))
-      v = unquote(substr(line, pos + 1))
-    } else {
-      next
-    }
-  } else {
-    sub(/^[ \\t]*export[ \\t]+/, "", line)
-    pos = index(line, "=")
-    if (pos <= 1) next
-    k = trim(substr(line, 1, pos - 1))
-    v = unquote(substr(line, pos + 1))
-    if (k !~ /^[A-Za-z0-9_]+$/) next
-  }
-  kl = tolower(k)
-  if (kl != "endpoint" && kl !~ /_endpoint$/) next
-  if (kl ~ /_use_path_style_endpoint$/ || kl ~ /^otel_/ || kl ~ /_(private|internal)_endpoint$/) next
-  if (v != "") print k "|" v
-}
-' "$f")
-EOF
-}
-""";
-    }
-
     private static String writeScript(Map<String, String> t, String text) {
         String b64 = Base64.getMimeEncoder(76, "\n".getBytes(StandardCharsets.US_ASCII))
                 .encodeToString(text.getBytes(StandardCharsets.UTF_8));
@@ -527,14 +432,12 @@ EOF
                 + "[ -S \"$rt/docker.sock\" ] && export XDG_RUNTIME_DIR=$rt DOCKER_HOST=unix://$rt/docker.sock; fi\n"
                 + "compose() { if docker compose version >/dev/null 2>&1; then docker compose --project-name \"$P\" \"$@\"; "
                 + "else docker-compose --project-name \"$P\" \"$@\"; fi; }\n"
-                + endpointCheckScript()
                 + "mkdir -p \"$S\" \"$(dirname \"$F\")\"\n"
                 + "cd \"$S\"\n"
-                + "mkdir -p .archive/config\n"
-                + "base64 -d > \".archive/config/.$N.new\" <<'B64'\n" + b64 + "\nB64\n"
-                + "check_endpoints_in_file \".archive/config/.$N.new\" \"$N\"\n"
                 + "ts=$(date +%Y%m%d-%H%M%S)\n"
+                + "mkdir -p .archive/config\n"
                 + "if [ -f \"$F\" ]; then cp -p \"$F\" \".archive/config/$N.$ts\"; log \"备份 $S/.archive/config/$N.$ts\"; fi\n"
+                + "base64 -d > \".archive/config/.$N.new\" <<'B64'\n" + b64 + "\nB64\n"
                 + "if [ -f \"$F\" ]; then cat \".archive/config/.$N.new\" > \"$F\"; rm -f \".archive/config/.$N.new\"; else mv \".archive/config/.$N.new\" \"$F\"; fi\n"
                 + "log \"已写入 $F\"\n"
                 + "{ ls -1t .archive/config/\"$N\".* 2>/dev/null || true; } | tail -n +31 | xargs -r rm -f\n"

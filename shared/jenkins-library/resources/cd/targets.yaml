@@ -1,0 +1,54 @@
+# 目标机清单。项目里写 `prod: [target: 'prod-5', publishPort: '18006']` 即可，
+# 下面的字段缺省时从这里补；项目显式写了的优先。和 shared/docs/目标机清单.md 一一对应。
+# 只放各项目都一致的字段；hostGateway、stackDir、publishPort 等项目差异保留在项目里。
+test-214:
+  host: 10.0.80.214
+  sshUser: deploy
+  sshCredential: vega-test-ssh
+  platform: linux/amd64
+  region: cn
+test-155:
+  host: 10.0.30.155
+  sshUser: hadoop
+  sshCredential: martech-test-ssh
+  platform: linux/amd64
+  region: cn
+prod-5:
+  host: 10.0.10.5
+  sshUser: deploy
+  sshCredential: prod-deploy-ssh
+  platform: linux/arm64
+  region: cn
+prod-8:
+  host: 10.0.10.8
+  sshUser: deploy
+  sshCredential: prod-deploy-ssh
+  platform: linux/amd64
+  region: cn
+prod-200:
+  host: 10.0.10.200
+  sshPort: '22'
+  sshUser: deploy
+  sshCredential: prod-deploy-ssh
+  platform: linux/amd64
+  region: cn
+backup-mini:
+  host: 113.105.118.50
+  sshPort: '22000'
+  sshUser: mario
+  sshCredential: prod-deploy-ssh
+  platform: linux/arm64
+  region: cn
+prod-tencent:
+  host: 100.105.26.78
+  sshPort: '8722'
+  sshUser: deploy
+  sshCredential: prod-ssh
+  platform: linux/amd64
+  region: sg
+ecs-01:
+  host: 100.117.56.110
+  sshUser: deploy
+  sshCredential: prod-deploy-ssh
+  platform: linux/amd64
+  region: cn

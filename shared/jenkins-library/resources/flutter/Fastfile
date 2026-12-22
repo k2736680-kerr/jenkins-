@@ -1,0 +1,146 @@
+# 平台通用 Fastlane 模板（由 flutterAndroidPipeline / flutterIosPipeline 运行时下发，所有参数通过环境变量注入）
+default_platform(:android)
+
+platform :android do
+  desc "Resolve the next Android versionCode from Google Play tracks"
+  lane :next_version_code do
+    package_name = ENV.fetch("PACKAGE_NAME")
+    json_key = ENV.fetch("PLAY_SERVICE_ACCOUNT_JSON")
+    min_code = ENV.fetch("MIN_VERSION_CODE", "0").to_i
+    tracks = %w[internal alpha beta production]
+
+    codes = []
+    errors = []
+    success_tracks = 0
+
+    tracks.each do |track|
+      begin
+        track_codes = google_play_track_version_codes(
+          package_name: package_name,
+          json_key: json_key,
+          track: track
+        )
+        success_tracks += 1
+        codes.concat(Array(track_codes).map(&:to_i))
+      rescue => e
+        errors << "#{track}: #{e.message}"
+        UI.important("Query track '#{track}' skipped: #{e.message}")
+      end
+    end
+
+    if success_tracks == 0 && ENV["ALLOW_EMPTY_PLAY_TRACKS"] != "true"
+      UI.user_error!("Failed to query Google Play version codes across all tracks: #{errors.join(' | ')}")
+    end
+
+    max_play = codes.max || 0
+    next_code = [max_play, min_code].max + 1
+    UI.message("FLUTTER_NEXT_VERSION_CODE=#{next_code} (play_max=#{max_play}, min_code=#{min_code})")
+
+    out_file = ENV["BUILD_NUMBER_OUT_FILE"].to_s.strip
+    File.write(out_file, "ANDROID_VERSION_CODE=#{next_code}\n") unless out_file.empty?
+
+    next_code
+  end
+
+  desc "Upload release AAB to Google Play internal track"
+  lane :internal do
+    package_name = ENV.fetch("PACKAGE_NAME")
+    json_key = ENV.fetch("PLAY_SERVICE_ACCOUNT_JSON")
+    aab_path = ENV.fetch("AAB_PATH")
+    mapping_path = ENV["MAPPING_PATH"].to_s.strip
+
+    UI.user_error!("AAB file not found: #{aab_path}") unless File.exist?(aab_path)
+
+    supply_opts = {
+      package_name: package_name,
+      json_key: json_key,
+      aab: aab_path,
+      track: "internal",
+      release_status: "completed",
+      changes_not_sent_for_review: false
+    }
+    supply_opts[:mapping] = mapping_path if !mapping_path.empty? && File.exist?(mapping_path)
+
+    supply(**supply_opts)
+  end
+
+  desc "Upload release AAB to Google Play production track (staged rollout or completed)"
+  lane :production_rollout do
+    package_name = ENV.fetch("PACKAGE_NAME")
+    json_key = ENV.fetch("PLAY_SERVICE_ACCOUNT_JSON")
+    aab_path = ENV.fetch("AAB_PATH")
+    mapping_path = ENV["MAPPING_PATH"].to_s.strip
+    rollout = ENV.fetch("PLAY_PRODUCTION_ROLLOUT", "0.05").to_f
+
+    UI.user_error!("AAB file not found: #{aab_path}") unless File.exist?(aab_path)
+    UI.user_error!("Invalid rollout value: #{rollout}") if rollout <= 0.0 || rollout > 1.0
+
+    supply_opts = {
+      package_name: package_name,
+      json_key: json_key,
+      aab: aab_path,
+      track: "production",
+      changes_not_sent_for_review: false
+    }
+    if rollout >= 1.0
+      supply_opts[:release_status] = "completed"
+    else
+      supply_opts[:release_status] = "inProgress"
+      supply_opts[:rollout] = rollout
+    end
+    supply_opts[:mapping] = mapping_path if !mapping_path.empty? && File.exist?(mapping_path)
+
+    supply(**supply_opts)
+  end
+end
+
+platform :ios do
+  def asc_api_key
+    app_store_connect_api_key(
+      key_id: ENV.fetch("APP_STORE_CONNECT_KEY_ID"),
+      issuer_id: ENV.fetch("APP_STORE_CONNECT_ISSUER_ID"),
+      key_filepath: ENV.fetch("APP_STORE_CONNECT_API_KEY_PATH"),
+      in_house: false
+    )
+  end
+
+  desc "Resolve the next TestFlight build number"
+  lane :next_build_number do
+    min_build = ENV.fetch("MIN_BUILD_NUMBER", "0").to_i
+    latest = latest_testflight_build_number(
+      api_key: asc_api_key,
+      app_identifier: ENV.fetch("APP_IDENTIFIER"),
+      version: ENV.fetch("IOS_MARKETING_VERSION"),
+      initial_build_number: min_build
+    ).to_i
+    next_num = [latest, min_build].max + 1
+
+    UI.message("FLUTTER_NEXT_BUILD_NUMBER=#{next_num} (latest=#{latest}, min_build=#{min_build})")
+
+    out_file = ENV["BUILD_NUMBER_OUT_FILE"].to_s.strip
+    File.write(out_file, "IOS_BUILD_NUMBER=#{next_num}\n") unless out_file.empty?
+
+    github_env = ENV["GITHUB_ENV"].to_s.strip
+    File.open(github_env, "a") { |file| file.puts("IOS_BUILD_NUMBER=#{next_num}") } unless github_env.empty?
+
+    next_num
+  end
+
+  desc "Upload release IPA to TestFlight"
+  lane :beta do
+    ipa_path = ENV["IOS_IPA_PATH"].to_s.strip
+    UI.user_error!("IPA file not found: #{ipa_path}") if ipa_path.empty? || !File.exist?(ipa_path)
+
+    changelog = ENV["IOS_TESTFLIGHT_CHANGELOG"].to_s.strip
+
+    upload_opts = {
+      api_key: asc_api_key,
+      app_identifier: ENV.fetch("APP_IDENTIFIER"),
+      ipa: ipa_path,
+      skip_waiting_for_build_processing: true
+    }
+    upload_opts[:changelog] = changelog unless changelog.empty?
+
+    upload_to_testflight(**upload_opts)
+  end
+end

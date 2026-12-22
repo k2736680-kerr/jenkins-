@@ -4,7 +4,7 @@ pipeline {
   options {
     timeout(time: 45, unit: 'MINUTES')
     disableConcurrentBuilds()
-    buildDiscarder(logRotator(numToKeepStr: '10'))
+    buildDiscarder(logRotator(numToKeepStr: '20'))
   }
   agent none
   parameters {
@@ -33,7 +33,7 @@ pipeline {
         }
       }
     }
-    stage('审批正式') {
+    stage('发布审批') {
       steps {
         script {
           prodApprovalGate.require(
@@ -41,7 +41,7 @@ pipeline {
             target      : env.CD_PROD_TARGET,
             branch      : env.CD_BRANCH,
             version     : params.TARGET,
-            ok          : '发布正式服',
+            ok          : '批准发布',
             timeoutHours: 24,
             extraNotice : 'SeaweedFS 基础设施部署，涉及 155 控制面和/或 worker 节点；拒绝或取消不会执行。',
           )

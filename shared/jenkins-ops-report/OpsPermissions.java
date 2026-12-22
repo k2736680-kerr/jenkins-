@@ -22,7 +22,7 @@ public final class OpsPermissions {
             Jenkins.ADMINISTER,
             PermissionScope.ITEM);
 
-    /** 正式环境发布。不随项目成员的测试发布权限一起授予。 */
+    /** 生产环境发布。不随项目成员的测试发布权限一起授予。 */
     public static final Permission PROD_RELEASE = new Permission(
             Item.PERMISSIONS,
             "ProdRelease",
@@ -70,7 +70,7 @@ public final class OpsPermissions {
         return job.hasPermission2(auth, TEST_RELEASE);
     }
 
-    /** 正式发布。管理员始终可以；其他人必须单独拥有 ProdRelease，测试发布权限不算。 */
+    /** 生产发布。管理员始终可以；其他人必须单独拥有 ProdRelease，测试发布权限不算。 */
     public static boolean canProdRelease(Authentication auth, Item job) {
         if (auth == null || job == null) {
             return false;

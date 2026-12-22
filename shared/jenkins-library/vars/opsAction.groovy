@@ -1,4 +1,4 @@
-// 固定动作：查看日志 / 健康检查 / 重启（测试服、正式服）。Go / PHP / Next.js 共用。
+// 固定动作：查看日志 / 健康检查 / 重启（测试环境、生产环境）。Go / PHP / Next.js 共用。
 // 2026-12-02 起日常入口是任务侧栏「运维」页面（插件 martech-ops-report 1.36），构建参数里不再放 ACTION。
 // 这里保留：record() 给「运维」「配置文件」页面写目标机；run() 只在任务自己加了 ACTION 参数时才会走到。
 // 由 goCdPipeline / phpCdPipeline / nextjsCdPipeline 在进入发布流程前调用：
@@ -6,14 +6,14 @@
 // 参数 ACTION / LINES 由 opsParams 提供（goParams / phpParams / nextjsParams 已自动带上）。
 //
 // 权限：
-//   能点「构建」的人（项目用户）可以做所有测试服动作和正式服的查看日志、健康检查。
-//   正式服·重启 要项目管理员（ProdRelease 角色）或 admin 再点一次确认。
+//   能点「构建」的人（项目用户）可以做所有测试环境动作和生产环境的查看日志、健康检查。
+//   生产环境·重启 要项目管理员（ProdRelease 角色）或 admin 再点一次确认。
 // 只通过发布用的 SSH 账号操作 STACK_DIR 里的这个 compose 项目，不碰别的容器。
 
 def handles() {
     // 只认 opsParams 里的固定动作；别的值（如 martech 旧的「流水线」）照常走发布流程
     def a = (params['ACTION'] ?: '').toString().trim()
-    return a != opsParams.releaseName() && opsParams.actions().contains(a)
+    return a != opsParams.releaseName() && (opsParams.actions().contains(a) || opsParams.legacyActions().contains(a))
 }
 
 def run(Map img, Map cfg = [:]) {
@@ -22,14 +22,14 @@ def run(Map img, Map cfg = [:]) {
     if (parts.length != 2) {
         error("不认识的动作：${action}")
     }
-    def envName = [测试服: 'test', 正式服: 'prod'][parts[0]]
+    def envName = [测试环境: 'test', 生产环境: 'prod', 测试服: 'test', 正式服: 'prod'][parts[0]]  // 旧叫法仅兼容
     def op = [查看日志: 'logs', 健康检查: 'health', 重启: 'restart'][parts[1]]
     if (!envName || !op) {
         error("不认识的动作：${action}")
     }
     def enableProd = (cfg.enableProd == true || cfg.enableProd?.toString() == 'true')
     if (envName == 'prod' && cfg.containsKey('enableProd') && !enableProd) {
-        error('这个项目还没开正式服（enableProd=false）')
+        error('这个项目还没开生产环境（enableProd=false）')
     }
     def e = img.envs[envName]
     if (!e?.host || !e?.sshCredential) {
@@ -49,8 +49,8 @@ def run(Map img, Map cfg = [:]) {
     if (envName == 'prod' && op == 'restart') {
         def allowed = prodApprovers()
         def approver = timeout(time: 8, unit: 'HOURS') {
-            input message: "确认重启正式服 ${img.project}（${e.host}）？\n发起人：${starter}\n只重启容器，不发布代码。",
-                  ok: '重启正式服',
+            input message: "确认重启生产环境 ${img.project}（${e.host}）？\n发起人：${starter}\n只重启容器，不发布代码。",
+                  ok: '确认重启',
                   submitter: allowed,
                   submitterParameter: 'OPS_APPROVER'
         }
@@ -125,7 +125,7 @@ def record(Map img, Map cfg = [:]) {
     }
 }
 
-/** 正式服确认名单：统一委托 prodApprovalGate.approvers()（全部全局 admin + ProdRelease 角色 + PROD_RELEASERS）。 */
+/** 生产环境确认名单：统一委托 prodApprovalGate.approvers()（全部全局 admin + ProdRelease 角色 + PROD_RELEASERS）。 */
 def prodApprovers() {
     return prodApprovalGate.approvers()
 }

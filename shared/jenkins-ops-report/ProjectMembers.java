@@ -22,8 +22,8 @@ import org.jenkinsci.plugins.matrixauth.inheritance.NonInheritingStrategy;
 import org.springframework.security.core.Authentication;
 
 /**
- * Project member = 钉钉登录后的普通开发者权限包（可见 + 构建/取消 + 测发）。
- * 正式发布是单独的 ProdRelease，不在此包内。
+ * Project member = 钉钉登录后的普通开发者权限包（可见 + 构建/取消 + 测试发布）。
+ * 生产发布是单独的 ProdRelease，不在此包内。
  */
 public final class ProjectMembers {
     private ProjectMembers() {

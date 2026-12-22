@@ -1,6 +1,6 @@
 155 共享库 mirror 的只读快照。执行来源是线上 mirror，不是本目录。
-来源：155 容器内 /var/jenkins_home/jenkins-library-mirror（宿主 /data/volumes/jenkins/jenkins-library-mirror），分支 master
-快照时间：2026-12-19
-快照提交：7627a9f refactor(cd): simplify prod approval dialog prompt
-另：`feat/flutter-cd` 分支同步提交（GitHub `origin/feat/flutter-cd`）：4e9e2cb feat(flutter): unify prod approval gate, required release note, and audit trail
-回退标签（mirror）：pre-prod-approval-20261219T061642Z → ec430ff ；pre-prod-approval-flutter-20261219T061642Z → 57bc379
+来源：155 容器内 /var/jenkins_home/jenkins-library-mirror（宿主 /data/volumes/jenkins/jenkins-library-mirror）
+分支：master（2026-12-22 已合入统一重构 feat/platform-unify；mirror 容器没有 GitHub 凭据，未推 GitHub）
+快照时间：2026-12-22
+快照提交：849746c merge: 统一重构 feat/platform-unify（内容 = e4c5afd cdParamsGuard: 在 properties() 之前检查旧参数定义）
+回退标签（mirror）：pre-platform-unify-20261222T053634Z（切换前的 master 7627a9f）

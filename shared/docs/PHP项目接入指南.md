@@ -1,6 +1,6 @@
 # PHP 项目接入 Jenkins 指南（给新接入的同事）
 
-> 更新：2026-12-19，按线上 Jenkins 和共享库 `master`（`35f46a2`）核对（正式发布新增必填「发布说明」与统一审计）。
+> 按统一重构后的共享库核对（`phpCdPipeline` 是 `cdCore` 的薄入口；参数、目标机默认值、审批与审计都由共享库统一提供）。
 > 读者：要把自己的 PHP 项目（Laravel / Hyperf）接进公司 Jenkins 的同事。
 > 本文不含任何密码、token、私钥。要用的凭据都已存在 Jenkins 里，只写**凭据 ID**；缺权限找下面的「管理员」。
 
@@ -8,13 +8,13 @@
 
 ## 0. 一句话流程
 
-你准备业务仓文件 → 填接入申请表 → 管理员建任务、建角色、准备服务器 → 你在 Jenkins 侧栏「发布」发测试服 → 测试通过后发正式服，由项目管理员点「发布正式服」。
+你准备业务仓文件 → 填接入申请表 → 管理员建任务、建角色、准备服务器 → 你在 Jenkins 侧栏「发布」发测试环境 → 测试通过后发生产环境，由项目管理员点「批准发布」。
 
 | 谁 | 做什么 |
 |---|---|
-| 你（项目负责人） | 业务仓加文件（第 3 节）、填申请表（第 2 节）、发测试服、验收 |
+| 你（项目负责人） | 业务仓加文件（第 3 节）、填申请表（第 2 节）、发测试环境、验收 |
 | Jenkins 管理员（admin 角色：Mario、Frank；对接人 kerr） | 建任务、建角色给你权限、在服务器建目录和 `.env`、确认端口 |
-| 项目管理员（你项目里有 `<项目>-管理员` 角色的人） | 点「发布正式服」、改正式服配置 |
+| 项目管理员（你项目里有 `<项目>-管理员` 角色的人） | 点「批准发布」、改生产环境配置 |
 
 **普通账号不能建任务、不能改任务脚本、不能看任务配置。** 这些都由管理员做。
 
@@ -30,9 +30,9 @@
 | 登录方式 | 钉钉扫码登录。第一次登录后才有账号，管理员才能给你分权限 |
 | 镜像仓库（国内） | `moyoung-cn-guangzhou.cr.volces.com`，命名空间 `service` |
 | 镜像仓库（海外机器用） | `moyoung-ap-southeast-1.cr.volces.com` |
-| 测试服 | `10.0.80.214`（x86 / amd64），部署账号 `deploy` |
-| 正式服 | `10.0.10.5`（arm64），部署账号 `deploy`；另一台正式机 `10.0.10.6` |
-| 测试服反向代理 | 214 上容器 `develoment`（宿主 `:81`），域名 `<项目>.test.moyoung.com` |
+| 测试环境 | `10.0.80.214`（x86 / amd64），部署账号 `deploy` |
+| 生产环境 | `10.0.10.5`（arm64），部署账号 `deploy`；另一台正式机 `10.0.10.6` |
+| 测试环境反向代理 | 214 上容器 `develoment`（宿主 `:81`），域名 `<项目>.test.moyoung.com` |
 | 测试库 | MySQL `10.0.80.214:3306`，Redis `10.0.80.214:6379` |
 
 ### 1.2 你自己的账号要做的事
@@ -48,8 +48,8 @@
 |---|---|---|
 | `git-mario` | 拉代码（SSH，账号 mario） | 仓库在 Codeup `moyoung/*`、GitHub `mario-moyoung/*` 下一般已能读。新仓库：请管理员确认 mario 账号有读权限，或把 `git-mario` 的公钥加成仓库的只读部署密钥（公钥找管理员要） |
 | `volcengine-registry` | 推、拉火山镜像仓库 | 无。镜像仓库 `service/<项目>` 第一次推送时自动建 |
-| `vega-test-ssh` | 登测试服 214（用 `deploy`） | 无 |
-| `prod-deploy-ssh` | 登正式服 10.0.10.5（用 `deploy`） | 无 |
+| `vega-test-ssh` | 登测试环境 214（用 `deploy`） | 无 |
+| `prod-deploy-ssh` | 登生产环境 10.0.10.5（用 `deploy`） | 无 |
 | `dingtalk-webhook` | 发布结果发钉钉群 | 无 |
 
 **不要**把密码、AK/SK、token 写进业务仓、Jenkinsfile、compose 或提交说明。业务运行配置放服务器 `.env`（第 4 节）。
@@ -63,18 +63,18 @@
 | 项目名 | `fusionhub` | = 镜像名 = 容器名 = 服务器目录名，全小写 |
 | 仓库地址 | `git@codeup.aliyun.com:5f53a99c6207a1a8b17fadc3/moyoung/fusionhub.git` | 用 SSH 地址 |
 | 类型 | Laravel（php-fpm + nginx）/ Hyperf（swoole） | 决定基础镜像 |
-| 测试分支 | `test` | 测试服常用分支。发布页其实可选任何非主分支 |
-| 主分支 | `master` 或 `main` | 正式服只能发它 |
-| 测试服端口 | `18003` | **沿用项目原有端口**，不要自编。新端口由管理员在 214 上确认空闲 |
-| 正式服端口 | `18003` | 同上 |
-| 正式机 | `10.0.10.5` | 只有测试服就写「无」 |
+| 测试分支 | `test` | 测试环境常用分支。发布页其实可选任何非主分支 |
+| 主分支 | `master` 或 `main` | 生产环境只能发它 |
+| 测试环境端口 | `18003` | **沿用项目原有端口**，不要自编。新端口由管理员在 214 上确认空闲 |
+| 生产环境端口 | `18003` | 同上 |
+| 正式机 | `10.0.10.5` | 只有测试环境就写「无」 |
 | 容器 | `app`（单容器）或 `app` + `scheduler` | 多容器时每个都要写 |
 | 健康检查地址 | `/` 或 `/api/health` | 返回 200/301/302 即可 |
 | 需要的持久目录 | `storage`、`uploads` | 放 `/data/volumes/<项目>/` |
 | 测试 `.env` 来源 | 214 旧站 `/home/www-data/htdocs/<项目>/.env` | 或你另发给管理员（私聊，不进群、不进文档） |
 | 是否要迁表 | 否 | 默认流水线**不迁表**，表结构人工维护 |
-| 项目管理员 | 张三 | 能点「发布正式服」的人 |
-| 项目用户 | 李四、王五 | 能发测试服、看日志 |
+| 项目管理员 | 张三 | 能点「批准发布」的人 |
+| 项目用户 | 李四、王五 | 能发测试环境、看日志 |
 | 仓库有没有 AI 审核机器人 | 无 | 装了 `adquanta-auto-ci[bot]` 才开 |
 
 ---
@@ -130,7 +130,7 @@ RUN chown -R www-data:www-data storage bootstrap/cache
 
 ### 3.2 `docker/docker-compose.yaml`
 
-用占位符写，测试服和正式服共用一份。流水线发布时替换：
+用占位符写，测试环境和生产环境共用一份。流水线发布时替换：
 
 | 占位符 | 换成 |
 |---|---|
@@ -213,7 +213,7 @@ docker compose -f docker/docker-compose.yaml config >/dev/null  # 占位符会�
 
 ## 4. 服务器准备（管理员做，你确认）
 
-测试服 214 和正式服都要：
+测试环境 214 和生产环境都要：
 
 | 路径 | 内容 | 要求 |
 |---|---|---|
@@ -224,27 +224,23 @@ docker compose -f docker/docker-compose.yaml config >/dev/null  # 占位符会�
 
 其余文件（compose、conf、`current-image`）由流水线写，不要手改。
 
-测试服配置以后可以自己改：任务侧栏「配置文件」→ 测试服 → 改 → 保存并重启（见第 7 节）。
+测试环境配置以后可以自己改：任务侧栏「配置文件」→ 测试环境 → 改 → 保存并重启（见第 7 节）。
 
 ---
 
 ## 5. 任务脚本（管理员建任务时用）
 
-任务放 `biz-products/<项目>`。脚本只写参数，流程在共享库里。下面是 fusionhub 线上脚本去掉项目特例后的样板：
+任务放 `biz-products/<项目>`。脚本只写**与默认值不同的字段**，流程在共享库里：不写 `properties`（参数由流水线生成），目标机写 `target` 名即可（host / 用户 / 凭据 / 架构由共享库 `targets.yaml` 补，见 `目标机清单.md`），`imageRepo`、`registryCredential`、`notify` 等都有默认值。下面是 fusionhub 线上脚本去掉项目特例后的样板：
 
 ```groovy
 @Library('jenkins-library@master') _
-
-properties([parameters(phpParams(testBranch: 'test', prodBranch: 'master'))])
 
 phpCdPipeline(
     projectName       : '<项目>',
     repo              : '<仓库 SSH 地址>',
     credentialsId     : 'git-mario',
-    testBranch        : 'test',
-    prodBranch        : 'master',
-    enableProd        : true,          // 只有测试服就写 false，并删掉 prod 段
-    notify            : true,
+    prodBranch        : 'master',      // PHP 默认 main；业务仓主分支是 master 就像这样显式写
+    // enableProd     : false,         // 只有测试环境就写 false，并删掉 prod / backup 段
 
     // CI：composer install → audit → php -l → phpunit
     composerIgnorePlatformReqs: 'php',  // 按需加 ext-gd,ext-imagick 等
@@ -259,9 +255,6 @@ phpCdPipeline(
     ],
     timeoutMinutes    : 45,
 
-    imageRepo         : 'moyoung-cn-guangzhou.cr.volces.com/service/<项目>',
-    registryCredential: 'volcengine-registry',
-
     deploy            : [
         composeFile  : 'docker/docker-compose.yaml',
         configDir    : 'docker',
@@ -271,30 +264,16 @@ phpCdPipeline(
         // buildArgs : [PHP_IMAGE: '…'],   // 只在 Dockerfile 有 ARG PHP_IMAGE 时写
     ],
 
-    test              : [
-        target       : 'test-214',
-        host         : '10.0.80.214',
-        sshCredential: 'vega-test-ssh',
-        sshUser      : 'deploy',
-        platform     : 'linux/amd64',
-        publishPort  : '<测试端口>',
-        hostGateway  : '10.0.80.214',
-    ],
-    prod              : [
-        target       : 'prod-5',
-        host         : '10.0.10.5',
-        sshCredential: 'prod-deploy-ssh',
-        sshUser      : 'deploy',
-        platform     : 'linux/arm64',
-        publishPort  : '<正式端口>',
-        hostGateway  : 'host-gateway',
-    ],
+    test              : [ target: 'test-214', publishPort: '<测试端口>', hostGateway: '10.0.80.214' ],
+    prod              : [ target: 'prod-5',   publishPort: '<正式端口>', hostGateway: 'host-gateway' ],
 )
 ```
 
+首次建好任务后，先在发布页「高级选项」勾 `DRY_RUN` 演练一次（检出、配置、compose 文件、SSH 连通），通过再发测试环境。
+
 Hyperf 项目另加两项（照 sirius-grpc）：`image: 'moyoung-cn-guangzhou.cr.volces.com/service/php-runtime:8.5-hyperf-amd64'`（CI 要 swoole），`testCmd: 'composer install … && composer test'`。
 
-不要写 `migrate`：流水线默认不迁表。要迁表请先和管理员说。
+迁表由共享库 `phpImageSettings.groovy` 的 `migrationMode` 决定：名单内的 Laravel 项目（`laravelProjects`）默认在切容器前自动 `php artisan migrate --force`，失败不切换；其余项目默认走 Bytebase。不要自己写 `migrate`，要改先和管理员说。
 
 管理员同时建两个角色（`权限分配说明.md`）：`<项目>-用户`（Read、Build、Cancel、TestRelease）、`<项目>-管理员`（再加 ProdRelease），范围 `^biz-products(/<项目>)?$`。
 
@@ -302,28 +281,28 @@ Hyperf 项目另加两项（照 sirius-grpc）：`image: 'moyoung-cn-guangzhou.c
 
 ## 6. 发布
 
-### 6.1 测试服
+### 6.1 测试环境
 
 1. 打开任务 → 侧栏「**发布**」。
-2. 环境选「测试服」，分支选你的分支（主分支以外都可以）。
+2. 环境选「测试环境」，分支选你的分支（主分支以外都可以）。
 3. 点「发布」。
 
 **推代码不会自动发布**，每次都要点。
 
-流程：拉代码 → composer / 语法 / 单元测试 → 在 build worker 打镜像推仓库 → 登测试服 → 换 compose → 起容器 → 按 health.txt 检查 → 失败自动回滚。
+流程：拉代码 → composer / 语法 / 单元测试 → 在 build worker 打镜像推仓库 → 登测试环境 → 换 compose → 起容器 → 按 health.txt 检查 → 失败自动回滚。
 
 成功的日志里能看到 `compose verified`、`health ok`、`DEPLOY_OK image=…:<sha7>-amd64`。
 
-### 6.2 正式服
+### 6.2 生产环境
 
-1. 侧栏「发布」→ 环境选「正式服」。分支自动锁成主分支。
+1. 侧栏「发布」→ 环境选「生产环境」。分支自动锁成主分支。
 2. 必填「**发布说明**」（功能变更、修复内容、影响范围及必要风险，不得为空或纯空白），点「发布」。
-3. 流水线先发测试服，同时打好正式（arm64）镜像。
-4. 停在「**审批正式**」，弹窗展示项目、目标环境、发布版本、申请人、申请时间及发布说明，等全局 `admin` 或项目管理员审批。点了才发正式服，只拉现成镜像，不重新打包；拒绝或取消不会发布。
-5. 正式失败不用从头跑：打开那次构建 → **Restart from Stage** → 选「审批正式」→ 再点发布（直接选「部署正式服」会被拦截）。
+3. 流水线先发测试环境，同时打好正式（arm64）镜像。
+4. 停在「**发布审批**」，弹窗展示项目、目标环境、发布版本、申请人、申请时间及发布说明，等全局 `admin` 或项目管理员审批。点了才发生产环境，只拉现成镜像，不重新打包；拒绝或取消不会发布。
+5. 正式失败不用从头跑：打开那次构建 → **Restart from Stage** → 选「发布审批」→ 再点发布（直接选「部署生产」会被拦截）。
 6. 每次正式发布申请、审批及结果都会记录到控制器 `prod-release-audit.jsonl` 并归档 `prod-release-audit.json`（插件升级后可在「发布」页底部直接查看最近 20 条）。
 
-正式服会中断几秒，挑访问少的时候发，一次发完，不要反复发。
+生产环境会中断几秒，挑访问少的时候发，一次发完，不要反复发。
 
 ---
 
@@ -331,9 +310,9 @@ Hyperf 项目另加两项（照 sirius-grpc）：`image: 'moyoung-cn-guangzhou.c
 
 | 侧栏 | 能做什么 | 谁能用 |
 |---|---|---|
-| 发布 | 发测试服 / 正式服 | 项目用户；「发布正式服」只有项目管理员 |
-| 运维 | 查看日志（200/500/1000 行）、健康检查、重启 | 项目用户；正式服重启只有项目管理员 |
-| 配置文件 | 看、改、下载 `.env`，保存后自动重启 | 测试服：项目用户；正式服：项目管理员 |
+| 发布 | 发测试环境 / 生产环境 | 项目用户；「批准发布」只有项目管理员 |
+| 运维 | 查看日志（200/500/1000 行）、健康检查、重启 | 项目用户；生产环境重启只有项目管理员 |
+| 配置文件 | 看、改、下载 `.env`，保存后自动重启 | 测试环境：项目用户；生产环境：项目管理员 |
 
 改配置会先在服务器 `.archive/config/` 备份（留 30 份），操作记录在页面底部。
 
@@ -343,7 +322,7 @@ Hyperf 项目另加两项（照 sirius-grpc）：`image: 'moyoung-cn-guangzhou.c
 
 | 规矩 | 说明 |
 |---|---|
-| 只在 build worker 打包 | 155、测试服、正式服都不 `docker build`、不 `git pull` |
+| 只在 build worker 打包 | 155、测试环境、生产环境都不 `docker build`、不 `git pull` |
 | 镜像名 | `<项目>:<git-sha7>-<arch>`，arch 只写 `amd64` / `arm64` |
 | 正式要人点 | 全局 `admin` 或项目管理员审批；申请时必填「发布说明」并留存审计记录 |
 | 不迁表 | 表结构人工维护 |

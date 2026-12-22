@@ -1,16 +1,10 @@
-// Jenkins 任务 biz-products/spica/spica-go 的流水线脚本快照（2026-12-21 从 155 同步）。改线上以 Jenkins 为准。
 @Library('jenkins-library@master') _
-
-properties([parameters(goParams(testBranch: 'test', prodBranch: 'main'))])
 
 goCdPipeline(
     projectName         : 'spica-go',
     repo                : 'git@github.com:mario-moyoung/spica-server.git',
     credentialsId       : 'git-mario',
-    testBranch          : 'test',
     prodBranch          : 'main',
-    enableProd          : true,
-    requireAiReview     : false,
     testConfirm         : false,
 
     testCmd             : 'cd api-go && go vet ./... && go test ./...',
@@ -18,10 +12,6 @@ goCdPipeline(
     env                 : [
         GOPROXY     : 'https://goproxy.cn,direct',
     ],
-    dingtalkCredential  : 'dingtalk-webhook',
-    registryCredential  : 'volcengine-registry',
-
-    imageRepo           : 'moyoung-cn-guangzhou.cr.volces.com/service/spica-go',
     build               : [
         dockerfile            : 'docker/8.5/go/Dockerfile',
         context               : 'api-go/',
@@ -31,10 +21,6 @@ goCdPipeline(
 
     test                : [
         target       : 'test-214',
-        host         : '10.0.80.214',
-        sshCredential: 'vega-test-ssh',
-        sshUser      : 'deploy',
-        platform     : 'linux/amd64',
         publishPort  : '8185',
         stackDir     : '/data/stacks/spica-go',
     ],

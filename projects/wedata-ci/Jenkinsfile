@@ -1,0 +1,12 @@
+@Library('jenkins-library@master') _
+pipeline {
+  agent { label 'build' }
+  options { timestamps(); timeout(time: 30, unit: 'MINUTES'); disableConcurrentBuilds(); buildDiscarder(logRotator(numToKeepStr: '20')) }
+  parameters { text(name: 'RELEASE_NOTE', description: '生产发布说明') }
+  stages {
+    stage('发布审批') { steps { script { if (!params.RELEASE_NOTE?.trim()) error('生产发布说明不能为空'); prodApprovalGate.require(project: 'wedata-ci', target: 'wedata-ci@10.0.30.155', branch: 'master', version: 'master', ok: '批准发布', timeoutHours: 24) } } }
+    stage('部署') { steps { script { withCredentials([sshUserPrivateKey(credentialsId: 'martech-test-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) { sh '''set -euo pipefail
+ssh -i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 "$SSH_USER@10.0.30.155" 'if [ -d /data/stacks/wedata-ci/.git ]; then cd /data/stacks/wedata-ci && git fetch origin main && git checkout -B main origin/main; else git clone --branch main --single-branch https://github.com/Ad-Quanta/WeData-CI.git /data/stacks/wedata-ci; fi && cd /data/stacks/wedata-ci && if [ ! -f config.yaml ]; then cp /home/hadoop/Projects/auto-github/config.yaml config.yaml; fi && if [ ! -f secrets/adquanta-auto-ci.2026-09-03.private-key.pem ]; then cp /home/hadoop/Projects/auto-github/secrets/adquanta-auto-ci.2026-09-03.private-key.pem secrets/; fi && sed -i s/adquanta-wedata-ci/adquanta-auto-ci/ config.yaml && docker stop auto-ci-auto-ci-1 || true; docker compose config >/dev/null && docker compose up -d --build && docker compose ps'
+''' } } } }
+  }
+}

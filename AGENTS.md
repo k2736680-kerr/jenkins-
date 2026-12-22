@@ -8,7 +8,7 @@
 1. `shared/docs/所有项目通用规则.md`
 2. `shared/docs/新项目接入清单.md`
 3. `shared/docs/访问凭据与登录方式.md`（不含明文）
-4. 要动的项目：`projects/<项目>/接入方案.md`
+4. 要动的项目：`projects/<项目>/接入方案.md`；目标机见 `shared/docs/目标机清单.md`
 5. **接入新项目或出接入提示词**：先读 `shared/docs/新项目接入提示词模板.md`，按它的五步做（只读核对 → 写项目事实表 → 按规则定参数 → 对共享库代码自检 → 拼提示词）。不凭记忆、不照别的项目猜。项目特例只写进 `projects/<项目>/接入方案.md`，不改模板。
 
 ## 线上在哪
@@ -16,12 +16,14 @@
 | 东西 | 位置 |
 |---|---|
 | Jenkins | [http://10.0.30.155:39322/](http://10.0.30.155:39322/)，文件夹 `ad-products`、`ai-products`、`app-products`、`biz-products`（下有子文件夹 `sirius`、`spica`、`vega`）、`middleware` |
-| 共享库 | 155 容器内 `/var/jenkins_home/jenkins-library-mirror`，分支 `master`；本仓 `shared/jenkins-library/` 是快照 |
+| 共享库 | 155 容器内 `/var/jenkins_home/jenkins-library-mirror`，分支 `master`（2026-12-22 已合入统一重构 `feat/platform-unify`，合并提交 `849746c`；回退标签 `pre-platform-unify-20261222T053634Z`）；本仓 `shared/jenkins-library/` 是快照，`_SNAPSHOT.txt` 写了提交号 |
 | 启动脚本 | 155 `/data/stacks/jenkins/deploy/init.groovy.d/`；本仓 `shared/jenkins-init/` 是副本（`security.groovy` 含密码，不进本仓） |
 | Windows 打包 Jenkins | `10.0.10.204:8082`、`10.0.10.205:8082`（固件打包，独立实例）；钉钉登录 + 本地账号，脚本见 `shared/jenkins-init/win-*.groovy`，说明见 `shared/docs/访问凭据与登录方式.md` 2.5 |
 | 插件 martech-ops-report | 源码维护在 `Ad-Quanta/jenkins-platform`（本仓 `shared/jenkins-ops-report/` 为快照），由 `jenkins-platform` 流水线编译并更新到 155 `plugins/martech-ops-report.jpi` |
 
-任务共 24 个业务/平台任务 + 4 个 Flutter App 任务 + 2 个 SCM SDK 任务（2026-12-19 线上只读核对）：`ad-products/` 下 activity-core、adoptrack-auth、alnair、martechmng-be、martechmng-fe、membership-core（`altair` 当前为空文件夹）；`ai-products/python-insight`；`app-products/` 下 flutter-ci、auro-talk/{android,ios}、stepfit/{android,ios}（`@feat/flutter-cd`）、mediation-sdk/{android,ios}（SCM）；`biz-products/` 下 alphecca-grpc、crp-server、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api、`sirius/` 下 sirius-grpc、sirius-proxy、`spica/` 下 spica、spica-go、`vega/` 下 vega-api、vega-server；`middleware/` 下 jenkins-platform、seaweedfs。以上 `@master` 任务共用 `jenkins-library@master`（`7627a9f`），Flutter 任务共用 `feat/flutter-cd`（`4e9e2cb`）。
+任务清单（以 Jenkins 线上为准，2026-12-22 只读核对 39 个任务）：`ad-products/` 下 activity-core、activity-web、adoptrack-auth、alnair、martechmng-be、martechmng-fe、membership-core（`altair` 当前为空文件夹）；`ai-products/python-insight`；`app-products/` 下 flutter-ci、auro-talk/{android,ios}、stepfit/{android,ios}（Flutter，走 `flutterAndroidPipeline` / `flutterIosPipeline`）、mediation-sdk/{android,ios}（SCM）；`biz-products/` 下 alphecca-grpc、crp-server、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api、`sirius/` 下 sirius-grpc、sirius-proxy、`spica/` 下 spica、spica-go、`vega/` 下 vega-api、vega-server；`middleware/` 下 bytebase、dagster、jenkins-platform、jumpserver、magpie、new-api、seaweedfs、wedata-ci、wedata-insight。
+
+按模板分类：Go / PHP / Python / Next 业务服务 = `<栈>CdPipeline`（`cdCore` 薄入口）；前端 activity-web、martechmng-fe = `frontendCdPipeline`；bytebase、jumpserver、magpie、new-api、wedata-insight = `composeStackPipeline`；jenkins-platform、seaweedfs、wedata-ci、dagster 是各自的脚本（wedata-ci 仍在 155 构建，要改需业务仓配合；dagster 未动）。所有任务共用 `jenkins-library@master`。
 
 **改文件夹名或移动任务后**，要同步：角色范围（Role Strategy）、`martech-github-hook.groovy` 里的任务路径、文档。
 
@@ -30,7 +32,7 @@
 ```text
 projects/<项目>/   接入方案.md（唯一手册）+ Jenkinsfile（线上任务脚本快照）
 projects/k3s-migration/   ADQ-656 评估与 PoC（独立课题）
-shared/docs/       通用规则、接入清单、凭据方法、权限、固定动作、节点、目录标准、Next 基础镜像
+shared/docs/       通用规则、接入清单、目标机清单、凭据方法、权限、固定动作、节点、目录标准、Next 基础镜像
 shared/node-base/  Next 的 node-build / node-runtime / deps 样板（还没推进火山仓）
 shared/jenkins-library/   共享库快照（_SNAPSHOT.txt 写了提交号）
 shared/jenkins-init/      155 启动脚本副本、worker 基线检查
@@ -41,22 +43,25 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 
 ## 方案铁律
 
-- 发布：侧栏「发布」→ 选测试服/正式服 → 选分支 →（**正式服必填**「发布说明」，非空非纯空白）→ 点发布。**推代码不自动部署**。
-- 测服：任意非主分支（无需发布说明）；正式：锁 `main`/`master`，先测服 → **管理员审批**（全部全局 `admin` ∪ `<项目>-管理员` `ProdRelease` ∪ `PROD_RELEASERS`，不排除本人）→ 正式服。统一由共享库 `prodApprovalGate`（`master` `35f46a2` / `feat/flutter-cd` `4e9e2cb`）控制与审计（`prod-release-audit.jsonl` + 归档 `prod-release-audit.json`），拦截空说明及 `Restart from Stage -> 部署正式服` 绕过。
+- 发布：侧栏「发布」→ 选测试环境/生产环境 → 选分支 →（**生产环境必填**「发布说明」，非空非纯空白）→ 点发布。**推代码不自动部署**。
+- 测试环境：任意非主分支（无需发布说明）；生产环境：锁 `main`/`master`，先部署测试环境 → **发布审批**（全部全局 `admin` ∪ `<项目>-管理员` `ProdRelease` ∪ `PROD_RELEASERS`，不排除本人）→ 部署生产。统一由共享库 `prodApprovalGate` 控制与审计：审批绑定 sha / 目标 / 镜像 / digest（不一致 `BLOCKED_APPROVAL_MISMATCH`）；审计三路落盘（任务目录 `prod-release-audit.jsonl`、集中目录 `/var/jenkins_home/audit/prod-release/`、归档 `prod-release-audit.json`）；拦截空说明及 `Restart from Stage` 绕过。
+- 术语统一：测试环境 / 生产环境 / 发布审批 / 测试发布 / 正式发布 / 批准发布（不再说测服、正式服）。参数由 `cdParams` 统一生成，项目 Jenkinsfile 不写 `properties`；高级选项 `FORCE_BUILD` / `BACKUP_ONLY` / `DRY_RUN` 只给管理员 / 项目管理员。新任务或改配置后先 `DRY_RUN` 演练。
+- 配置三层合并（共享库 `resources/cd/`）：`company.yaml` → `stacks/<栈>.yaml` → `targets.yaml` → 项目 Jenkinsfile，后者覆盖前者；项目 Jenkinsfile 只写差异。中间件的 compose 可内联在 Jenkinsfile（`composeText`），不另建仓库。
 - 打包只在 build worker（01/02/03/04/05，必须一致，见 `shared/docs/节点说明-build-worker.md`）。155 和目标机不打包。
-- 正式镜像在审批前打好，审批后只拉取。
+- 生产镜像在发布审批前打好，审批后只拉取。
 - 镜像命名：`<仓库名>:<git-sha7>-<arch>`，arch 只写 `amd64` / `arm64`。
 - Dockerfile、compose 在业务仓，跟代码走。
 - 迁表策略：PHP 项目由共享库 `phpImageSettings.groovy` 按 `migrationMode` 控制（`laravelProjects = ['vega-server', 'pollux', 'phact', 'deneb', 'fusionhub', 'proxima', 'spica', 'crp-server']` 默认 `'laravel'` 在切容器前自动执行 `php artisan migrate --force`；其余默认 `'bytebase'`，可在 `Jenkinsfile` 传 `migrationMode` 覆盖）。Go/Python/Next 默认不迁表或走 Bytebase（有 `bytebase/` 目录时）。
 - 内网直连外网，**不装、不配任何代理**。
 - 正式机：`10.0.10.5`、`10.0.10.6`；martech 正式 Tailscale `100.105.26.78`（CD 用 `deployLabel: build`，worker 可登 8722）。`crp-server` 正式在 `ECS-01`（Tailscale `100.117.56.110`，容器栈 `crp-server-{app,worker,scheduler,redis}` 监听 `8186`，宿主机 Nginx 终止 `https://p.moyoung.com` 后反代；2026-12-21 切流，宿主机 PHP-FPM 保留作回滚）。
-- 配置文件：测服项目用户可改；正式服仅项目管理员。
+- 配置文件：测试环境项目用户可改；生产环境仅项目管理员。
+- 已修复（2026-12-22）：旧版 `martech-github-hook.groovy` 里触发的任务路径是不存在的 `ad-products/martechmng-be-ci`，随统一重构改为 `ad-products/martechmng-be`（该脚本只记录 `auto-deploy-disabled`，不会自动发布）。
 
 ## AI 红线
 
 - **Git 署名**：代用户提交一律 `git -c user.name=kerr -c user.email=kerr@moyoung.com commit`。本仓已设仓库级署名；共享库 mirror 不设默认署名，每次写 `-c`。禁止 `kerr-ai`、`kiro`、`r18*`、`jenkins-*`、`ci`、`ops`、`go-image-*`、`root`、`*@local` 等，也不要加 `Co-authored-by: Cursor`。规则见通用规则「提交署名」。
 - **Jenkins 账号**：建任务、触发构建、调 API 默认用 kerr（`secrets/jenkins.env` 的 `JENKINS_USER` + `JENKINS_API_TOKEN`）；不新建用户。未经用户明确授权不用 admin，**经用户明确授权后可使用 admin**（未配置或未提供 admin 凭据时停下交由用户操作）。
-- 未经用户明确授权不推 `main`/`master`；**经用户明确授权合并后可普通合并并推送 `main`/`master`**。始终禁止强推，始终不代点「发布正式服」。
+- 未经用户明确授权不推 `main`/`master`；**经用户明确授权合并后可普通合并并推送 `main`/`master`**。始终禁止强推，始终不代点「批准发布」。
 - 改权限、新建任务、动线上方案前，先给清单并经用户同意，先备份。
 - 不在文档、提交、构建日志里写明文密码、token、webhook；凭据只写文件名。
 - Jenkins 任务描述是公共面板，不写调试状态。
@@ -66,4 +71,4 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 ## Mac 注意
 
 - 155：`ssh -i ~/AutoTestTools/Secrets/Ssh/id_ed25519_jenkins155 -o IdentitiesOnly=yes hadoop@10.0.30.155`。
-- 正式服 10.0.10.5 只能从 155 的 Jenkins 容器跳，见 `shared/docs/访问凭据与登录方式.md`。
+- 生产环境 10.0.10.5 只能从 155 的 Jenkins 容器跳，见 `shared/docs/访问凭据与登录方式.md`。

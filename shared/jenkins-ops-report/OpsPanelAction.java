@@ -16,8 +16,8 @@ import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 
 /**
- * 任务侧栏「运维」：测试服 / 正式服的查看日志、健康检查、重启，点按钮直接执行，不占构建参数。
- * 能构建本任务的人都能用；正式服重启只有项目管理员（ProdRelease）或 admin，且要勾确认。
+ * 任务侧栏「运维」：测试环境 / 生产环境的查看日志、健康检查、重启，点按钮直接执行，不占构建参数。
+ * 能构建本任务的人都能用；生产环境重启只有项目管理员（ProdRelease）或 admin，且要勾确认。
  * 目标机和 SSH 凭据同「配置文件」（ops-targets.json），远端执行内置的 ops.sh。
  */
 public class OpsPanelAction implements Action {
@@ -84,7 +84,7 @@ public class OpsPanelAction implements Action {
         String out = "";
         boolean ok = false;
         if ("prod".equals(env) && "restart".equals(op) && !canProd()) {
-            msg = "正式服重启只有项目管理员能做。";
+            msg = "生产环境重启只有项目管理员能做。";
         } else if ("restart".equals(op) && !"yes".equals(confirm)) {
             msg = "没有勾选确认，没有重启。";
         } else {

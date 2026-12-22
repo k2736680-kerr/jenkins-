@@ -4,6 +4,7 @@ import com.cloudbees.jenkins.plugins.sshcredentials.SSHUserPrivateKey;
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
 import hudson.model.Action;
+import hudson.model.BooleanParameterValue;
 import hudson.model.Cause;
 import hudson.model.CauseAction;
 import hudson.model.Item;
@@ -43,7 +44,7 @@ import org.kohsuke.stapler.verb.GET;
 /**
  * 真正的发布表单（环境 → 分支 → 发布）。
  * 侧栏不单独占一行：原生「发布」链接仍走 /build，由 PublishRedirectFilter 转到本页。
- * 测服可选任意非主分支；正式服分支锁死主分支，流程仍是先测后正。
+ * 测试环境可选任意非主分支；生产环境分支锁死主分支，流程是先部署测试环境、再发布审批、最后部署生产环境。
  */
 public class PublishAction implements Action {
     private static final Pattern SAFE_BRANCH = Pattern.compile("^[A-Za-z0-9._/-]+$");
@@ -81,6 +82,35 @@ public class PublishAction implements Action {
 
     public boolean canProd() {
         return OpsPermissions.canProdRelease(Jenkins.getAuthentication2(), job);
+    }
+
+    /** 高级选项（强制重新构建 / 只发备用服 / 演练）只给管理员和项目管理员。 */
+    public boolean canAdvanced() {
+        return canProd();
+    }
+
+    /** 任务上实际定义了哪些高级选项参数，页面按这个决定显示什么。 */
+    public Map<String, String> getAdvancedParams() {
+        Map<String, String> out = new LinkedHashMap<>();
+        ParametersDefinitionProperty pdp = job.getProperty(ParametersDefinitionProperty.class);
+        if (pdp == null) {
+            return out;
+        }
+        for (ParameterDefinition def : pdp.getParameterDefinitions()) {
+            String name = def.getName();
+            if ("FORCE_BUILD".equals(name)) {
+                out.put("forceBuild", "强制重新构建镜像（同一 Commit 也重新打包）");
+            } else if ("BACKUP_ONLY".equals(name)) {
+                out.put("backupOnly", "只发备用服（不动测试环境和生产环境）");
+            } else if ("DRY_RUN".equals(name)) {
+                out.put("dryRun", "演练（只检出、检查配置和 SSH，不构建、不部署、不审批）");
+            }
+        }
+        return out;
+    }
+
+    private static boolean isTrue(String v) {
+        return v != null && ("true".equalsIgnoreCase(v.trim()) || "on".equalsIgnoreCase(v.trim()));
     }
 
     public Map<String, String> getPublishMeta() {
@@ -165,22 +195,25 @@ public class PublishAction implements Action {
     public void doRun(StaplerRequest2 req, StaplerResponse2 rsp,
                       @QueryParameter("env") String env,
                       @QueryParameter("branch") String branch,
-                      @QueryParameter("releaseNote") String releaseNote) throws Exception {
+                      @QueryParameter("releaseNote") String releaseNote,
+                      @QueryParameter("forceBuild") String forceBuild,
+                      @QueryParameter("backupOnly") String backupOnly,
+                      @QueryParameter("dryRun") String dryRun) throws Exception {
         job.checkPermission(Item.BUILD);
         String e = env == null ? "" : env.trim();
         if (!"test".equals(e) && !"prod".equals(e)) {
-            throw new IllegalArgumentException("请选择测试服或正式服");
+            throw new IllegalArgumentException("请选择测试环境或生产环境");
         }
         String normalizedNote = "";
         if ("prod".equals(e)) {
             if (!isEnableProd()) {
-                throw new IllegalArgumentException("这个项目还没开正式服");
+                throw new IllegalArgumentException("这个项目还没开生产环境");
             }
             if (!isValidReleaseNote(releaseNote)) {
-                throw new IllegalArgumentException("正式环境发布必须填写有效的「发布说明」（不得为空或仅包含空白字符）");
+                throw new IllegalArgumentException("生产环境发布必须填写有效的「发布说明」（不得为空或仅包含空白字符）");
             }
             normalizedNote = releaseNote.trim();
-            // 项目用户也可发起正式轨道（先测后正）；卡点仍是流水线里的管理员审批（全局 admin / ProdRelease）
+            // 项目用户也可发起生产发布（先部署测试环境）；卡点仍是流水线里的发布审批（全局 admin / ProdRelease）
             branch = getProdBranch();
         } else {
             if (branch == null || branch.trim().isEmpty()) {
@@ -188,7 +221,7 @@ public class PublishAction implements Action {
             }
             branch = branch.trim();
             if (branch.equals(getProdBranch())) {
-                throw new IllegalArgumentException("测试服不能选主分支 " + getProdBranch());
+                throw new IllegalArgumentException("测试环境不能选主分支 " + getProdBranch());
             }
             if (!SAFE_BRANCH.matcher(branch).matches() || branch.contains("..")) {
                 throw new IllegalArgumentException("分支名不合法");
@@ -197,6 +230,16 @@ public class PublishAction implements Action {
 
         if (!(job instanceof ParameterizedJobMixIn.ParameterizedJob)) {
             throw new IllegalStateException("任务不支持带参数构建");
+        }
+
+        // 高级选项：只有管理员 / 项目管理员（ProdRelease）能用，且任务必须定义了对应参数
+        Map<String, Boolean> advanced = new LinkedHashMap<>();
+        advanced.put("FORCE_BUILD", isTrue(forceBuild));
+        advanced.put("BACKUP_ONLY", isTrue(backupOnly));
+        advanced.put("DRY_RUN", isTrue(dryRun));
+        boolean wantAdvanced = advanced.containsValue(Boolean.TRUE);
+        if (wantAdvanced && !canAdvanced()) {
+            throw new IllegalArgumentException("高级选项只有管理员或项目管理员可以使用");
         }
 
         List<ParameterValue> values = new ArrayList<>();
@@ -209,6 +252,10 @@ public class PublishAction implements Action {
             for (ParameterDefinition def : pdp.getParameterDefinitions()) {
                 String name = def.getName();
                 if ("ENV".equals(name) || "BRANCH".equals(name) || "RELEASE_NOTE".equals(name)) {
+                    continue;
+                }
+                if (advanced.containsKey(name)) {
+                    values.add(new BooleanParameterValue(name, advanced.get(name)));
                     continue;
                 }
                 ParameterValue dv = def.getDefaultParameterValue();
@@ -233,9 +280,22 @@ public class PublishAction implements Action {
         return !stripped.isEmpty();
     }
 
-    /** 读取最近 20 次正式发布审计记录（按构建号合并为一行，倒序展示）。 */
+    /** 集中审计目录里本任务的文件（任务目录被清理后仍在）。文件名规则与共享库 prodApprovalGate 一致。 */
+    static File centralAuditFile(Job<?, ?> job) {
+        String dir = System.getenv("CD_AUDIT_DIR");
+        if (dir == null || dir.trim().isEmpty()) {
+            dir = new File(Jenkins.get().getRootDir(), "audit/prod-release").getPath();
+        }
+        String name = job.getFullName().replaceAll("[^0-9A-Za-z._-]", "_");
+        return new File(dir, name + ".jsonl");
+    }
+
+    /** 读取最近 20 次生产发布审计记录（按构建号合并为一行，倒序展示）。优先读集中审计目录，没有再读任务目录。 */
     public List<Map<String, String>> getProdAuditRows() {
-        File f = new File(job.getRootDir(), "prod-release-audit.jsonl");
+        File f = centralAuditFile(job);
+        if (!f.isFile()) {
+            f = new File(job.getRootDir(), "prod-release-audit.jsonl");
+        }
         if (!f.isFile()) {
             return Collections.emptyList();
         }
@@ -276,6 +336,7 @@ public class PublishAction implements Action {
                         row.put("resultColor", "#666");
                         row.put("resultBg", "#f1f3f5");
                         row.put("reason", "");
+                        row.put("waitText", "");
                     }
                     // 把最新写入的构建移到末尾，后面再反转实现倒序
                     byBuild.remove(key);
@@ -297,6 +358,10 @@ public class PublishAction implements Action {
                         row.put("approvedAtShort", shortTime(appAt));
                     }
                     putIfNonEmpty(row, "reason", o.optString("reason", ""));
+                    String waitSec = o.optString("approvalWaitSec", "").trim();
+                    if (!waitSec.isEmpty()) {
+                        row.put("waitText", formatWait(waitSec));
+                    }
 
                     String note = o.optString("releaseNote", "").replace('\u3000', ' ').trim();
                     if (!note.isEmpty()) {
@@ -343,6 +408,22 @@ public class PublishAction implements Action {
         return list;
     }
 
+    private static String formatWait(String sec) {
+        try {
+            long s = Long.parseLong(sec.trim());
+            if (s < 60) {
+                return s + " 秒";
+            }
+            long m = s / 60;
+            if (m < 60) {
+                return m + " 分 " + (s % 60) + " 秒";
+            }
+            return (m / 60) + " 小时 " + (m % 60) + " 分";
+        } catch (NumberFormatException ignored) {
+            return "";
+        }
+    }
+
     private static void putIfNonEmpty(Map<String, String> map, String key, String val) {
         if (val != null) {
             String t = val.trim();
@@ -374,6 +455,10 @@ public class PublishAction implements Action {
             row.put("approvalLabel", "已拒绝");
             row.put("approvalColor", "#b42318");
             row.put("approvalBg", "#fee4e2");
+        } else if ("CANCELLED".equals(st)) {
+            row.put("approvalLabel", "已取消");
+            row.put("approvalColor", "#475467");
+            row.put("approvalBg", "#f2f4f7");
         } else if ("TIMEOUT".equals(st)) {
             row.put("approvalLabel", "已超时");
             row.put("approvalColor", "#b54708");
