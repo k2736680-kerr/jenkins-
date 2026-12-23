@@ -1,0 +1,117 @@
+@Library('jenkins-library@master') _
+
+if (cdParamsGuard { properties([parameters([
+    text(name: 'RELEASE_NOTE', defaultValue: '',
+         description: '【生产环境发布必填】本次发布的功能变更、修复内容、影响范围及风险说明（不得为空或仅空白字符）'),
+    booleanParam(name: 'DRY_RUN', defaultValue: false,
+         description: '【运维】演练：只检查 SSH 连通和运行环境，不审批、不重启服务'),
+])]) }) { return }
+
+pipeline {
+  agent { label 'Linux-01' }
+  options {
+    timestamps()
+    timeout(time: 30, unit: 'MINUTES')
+    disableConcurrentBuilds()
+    buildDiscarder(logRotator(numToKeepStr: '20'))
+  }
+  environment {
+    PROJECT = 'dagster'
+    TARGET_HOST = '10.0.30.155'
+    DAGSTER_DIR = '/opt/dagster'
+    SSH_CREDENTIAL = 'martech-test-ssh'
+  }
+  stages {
+    stage('构建验证') {
+      steps {
+        script {
+          env.STARTER = opsAction.starterName()
+          env.CD_TRACK = 'prod'
+          env.CD_BRANCH = 'native-runtime'
+          env.CD_PROD_TARGET = "${env.PROJECT}@${env.TARGET_HOST}"
+          env.GIT_SHA = 'native'
+          cdStatus.update('构建中')
+          withCredentials([sshUserPrivateKey(credentialsId: env.SSH_CREDENTIAL, keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+            sh '''set -euo pipefail
+              ssh -i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 "$SSH_USER@$TARGET_HOST" "set -eu; test -x /opt/dagster/.venv/bin/python; test -f /opt/dagster/pyproject.toml; test -f /opt/dagster/uv.lock; test -f /opt/dagster/workspace.yaml; /home/linuxbrew/.linuxbrew/bin/uv run --project /opt/dagster --locked --no-sync dagster --version; /opt/dagster/.venv/bin/python -c 'import dagster, dagster_postgres, dagster_webserver; print(dagster.__version__)'; curl -fsS http://127.0.0.1:18265/api/version >/dev/null; echo DAGSTER_ENV_OK"
+            '''
+          }
+          if (params.DRY_RUN?.toString() == 'true') {
+            env.CD_DRY_RUN = 'true'
+            currentBuild.description = '演练完成｜native-runtime｜dagster'
+          } else {
+            prodApprovalGate.validateReleaseNote(
+              project: env.PROJECT,
+              target : env.CD_PROD_TARGET,
+              branch : env.CD_BRANCH,
+              version: 'dagster-1.13.20',
+            )
+          }
+        }
+      }
+    }
+    stage('发布审批') {
+      when { expression { return env.CD_DRY_RUN != 'true' } }
+      steps {
+        script {
+          cdStatus.update('待审批')
+          prodApprovalGate.require(
+            project: env.PROJECT,
+            target: env.CD_PROD_TARGET,
+            branch: 'native-runtime',
+            version: 'dagster-1.13.20',
+            image: '',
+            ok: '批准发布',
+            timeoutHours: 24,
+          )
+          cdStatus.update('部署中')
+        }
+      }
+    }
+    stage('部署生产') {
+      when { expression { return env.CD_DRY_RUN != 'true' } }
+      steps {
+        script {
+          prodApprovalGate.assertApproved(deployStage: '部署生产', project: env.PROJECT)
+          withCredentials([sshUserPrivateKey(credentialsId: env.SSH_CREDENTIAL, keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+            sh '''set -euo pipefail
+              ssh -i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 "$SSH_USER@$TARGET_HOST" 'set -eu
+                sudo -n systemctl restart dagster-webserver.service dagster-daemon.service
+                sudo -n systemctl is-active --quiet dagster-webserver.service
+                sudo -n systemctl is-active --quiet dagster-daemon.service
+                curl -fsS http://127.0.0.1:4300/ >/dev/null
+                curl -fsS http://127.0.0.1:18265/api/version >/dev/null
+                echo DAGSTER_DEPLOY_OK
+              '
+            '''
+          }
+          env.CD_PROD_DEPLOYED = 'true'
+        }
+      }
+    }
+  }
+  post {
+    success {
+      script {
+        if (env.CD_DRY_RUN == 'true') {
+          currentBuild.description = '演练完成｜native-runtime｜dagster'
+        } else if (env.CD_PROD_DEPLOYED == 'true') {
+          cdStatus.finish('success')
+          prodApprovalGate.recordResult('SUCCESS', [project: env.PROJECT])
+        }
+      }
+    }
+    failure {
+      script {
+        cdStatus.finish('failure')
+        prodApprovalGate.recordResult('FAILURE', [project: 'dagster'])
+      }
+    }
+    aborted {
+      script {
+        cdStatus.finish('aborted')
+        prodApprovalGate.recordResult('ABORTED', [project: 'dagster'])
+      }
+    }
+  }
+}

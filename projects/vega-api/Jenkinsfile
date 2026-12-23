@@ -24,7 +24,7 @@ goCdPipeline(
     prod                : [ target: 'prod-5',
                             publishPort: '8090',],
 
-    // 备用生产（Mac mini）：正式发布成功后自动跟随；失败只告警
+    // 备用生产（Mac mini）：生产环境发布成功后自动跟随；失败只告警
     backup              : [ target: 'backup-mini',
                             stackDir: '/Users/mario/docker/vega-api',
                             publishPort: '8090',],

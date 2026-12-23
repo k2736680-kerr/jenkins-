@@ -1,0 +1,576 @@
+// AdQuanta iOS SDK 构建与发布流水线（mac-arm64 原生验证打包 + AdQuantaSpecs / XCFramework 归档）
+//
+// 流程：
+//   ENV=test → mac-arm64 跑全套门禁与 build_xcframework.sh → Jenkins archiveArtifacts 归档下载（不推 Specs）
+//   ENV=prod → mac-arm64 校验 RELEASE_NOTE + 全套门禁与打包 → prodApprovalGate 人工审批
+//              → 校验手动 Tag（AdQuantaAdsSDK-<version>）并推送 AdQuantaSpecs → 审计记录与归档
+
+@Library('jenkins-library@master') _
+
+if (cdParamsGuard { properties([parameters(cdParams(stack: 'go', testBranch: 'test', prodBranch: 'master', backup: false))]) }) { return }
+
+def PROJECT_NAME = 'mediation-sdk-ios'
+def REPO_URL = 'https://github.com/Ad-Quanta/mediation-sdk.git'
+def CRED_ID = 'github-token'
+def DINGTALK_CRED = 'dingtalk-webhook'
+def SPECS_REPO_NAME = 'AdQuantaSpecs'
+def SPECS_REPO_URL = 'https://github.com/Ad-Quanta/AdQuantaSpecs.git'
+def TEST_BRANCH = 'test'
+def PROD_BRANCH = 'master'
+def PROD_GATE_TARGET = SPECS_REPO_NAME
+
+opsAction.record(
+    [project: PROJECT_NAME, envs: [:]],
+    [
+        repo         : REPO_URL,
+        credentialsId: CRED_ID,
+        testBranch   : TEST_BRANCH,
+        prodBranch   : PROD_BRANCH,
+        enableProd   : true,
+    ]
+)
+
+pipeline {
+    agent none
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        preserveStashes(buildCount: 5)
+        skipDefaultCheckout()
+    }
+    stages {
+        stage('验证与打包') {
+            agent { label 'mac-arm64' }
+            options { timeout(time: 90, unit: 'MINUTES') }
+            steps {
+                script {
+                    env.STARTER = opsAction.starterName()
+                    def resolvedTrack = cdResolveTrack(
+                        testBranch: TEST_BRANCH,
+                        prodBranch: PROD_BRANCH,
+                        enableProd: true,
+                        env       : params['ENV'],
+                        branch    : firstText(params['BRANCH'], env.BRANCH_NAME, TEST_BRANCH),
+                    )
+                    if (resolvedTrack.notBuilt) {
+                        echo resolvedTrack.fatal
+                        currentBuild.result = 'NOT_BUILT'
+                        return
+                    }
+                    if (resolvedTrack.fatal) {
+                        error(resolvedTrack.fatal)
+                    }
+
+                    def useBranch = resolvedTrack.branch
+                    def isProd = (resolvedTrack.track == 'prod')
+                    env.CD_TRACK = resolvedTrack.track
+                    env.CD_BRANCH = useBranch
+                    env.CD_ENV_LABEL = isProd ? '生产环境' : '测试环境'
+
+                    def forceBuild = (params['FORCE_BUILD'] == true || params['FORCE_BUILD']?.toString() == 'true')
+                    goCheckout(repo: REPO_URL, credentialsId: CRED_ID, branch: useBranch)
+                    cdStatus.update('构建中')
+
+                    if (params['DRY_RUN'] == true || params['DRY_RUN']?.toString() == 'true') {
+                        env.CD_DRY_RUN = 'true'
+                        currentBuild.description = "演练完成｜${useBranch}｜${env.GIT_SHA}"
+                        return
+                    }
+
+                    if (isProd) {
+                        def specVer = sh(
+                            script: '''#!/bin/bash
+                                set -euo pipefail
+                                export PATH="/opt/homebrew/bin:/usr/local/bin:${PATH}"
+                                export LANG="${LANG:-en_US.UTF-8}"
+                                export LC_ALL="${LC_ALL:-en_US.UTF-8}"
+                                cd ios
+                                pod ipc spec AdQuantaAdsSDK.podspec | ruby -rjson -e 'puts JSON.parse(STDIN.read).fetch("version")'
+                            ''',
+                            returnStdout: true
+                        ).trim()
+                        prodApprovalGate.validateReleaseNote(
+                            project: PROJECT_NAME,
+                            target : PROD_GATE_TARGET,
+                            branch : useBranch,
+                            version: specVer ? "v${specVer} (${env.GIT_SHA})" : env.GIT_SHA,
+                        )
+                    }
+
+                    try {
+                        sh '''#!/bin/bash
+                            set -euo pipefail
+                            rm -rf ios/.ci-ios-tmp ios/Build ios/Output ios/AdQuantaAdsSDK-*-Core-XCFramework.zip
+                            mkdir -p ios/.ci-ios-tmp
+                            chmod 700 ios/.ci-ios-tmp
+                        '''
+
+                        withCredentials([
+                            usernamePassword(credentialsId: CRED_ID, usernameVariable: 'GIT_ASKPASS_USER', passwordVariable: 'GIT_ASKPASS_PASS'),
+                        ]) {
+                            withEnv([
+                                "FORCE_BUILD_FLAG=${forceBuild ? 'true' : 'false'}",
+                            ]) {
+                                sh '''#!/bin/bash
+                                    set -euo pipefail
+                                    export PATH="/opt/homebrew/bin:/usr/local/bin:${PATH}"
+                                    export LANG="${LANG:-en_US.UTF-8}"
+                                    export LC_ALL="${LC_ALL:-en_US.UTF-8}"
+
+                                    TMP_DIR="${WORKSPACE}/ios/.ci-ios-tmp"
+                                    trap 'rm -rf "$TMP_DIR"' EXIT
+
+                                    cat > "${TMP_DIR}/git-cred-helper.sh" <<'CRED_EOF'
+#!/bin/sh
+[ "$1" = "get" ] || exit 0
+printf 'username=%s\\npassword=%s\\n' "${GIT_ASKPASS_USER:-x-access-token}" "${GIT_ASKPASS_PASS:-}"
+CRED_EOF
+                                    chmod 700 "${TMP_DIR}/git-cred-helper.sh"
+
+                                    cat > "${TMP_DIR}/git-askpass.sh" <<'ASKPASS_EOF'
+#!/bin/sh
+case "$1" in
+  *Username*) printf '%s\\n' "${GIT_ASKPASS_USER:-x-access-token}" ;;
+  *Password*) printf '%s\\n' "${GIT_ASKPASS_PASS:-}" ;;
+  *) printf '\\n' ;;
+esac
+ASKPASS_EOF
+                                    chmod 700 "${TMP_DIR}/git-askpass.sh"
+
+                                    export GIT_CRED_HELPER_PATH="${TMP_DIR}/git-cred-helper.sh"
+                                    export GIT_CONFIG_COUNT=2
+                                    export GIT_CONFIG_KEY_0='credential.helper'
+                                    export GIT_CONFIG_VALUE_0=''
+                                    export GIT_CONFIG_KEY_1='credential.https://github.com.helper'
+                                    export GIT_CONFIG_VALUE_1='!"$GIT_CRED_HELPER_PATH"'
+                                    export GIT_ASKPASS="${TMP_DIR}/git-askpass.sh"
+                                    export GIT_TERMINAL_PROMPT=0
+
+                                    cd "${WORKSPACE}/ios"
+
+                                    SDK_VERSION="$(pod ipc spec AdQuantaAdsSDK.podspec | ruby -rjson -e 'puts JSON.parse(STDIN.read).fetch("version")')"
+                                    SOURCE_TAG="$(pod ipc spec AdQuantaAdsSDK.podspec | ruby -rjson -e 'puts JSON.parse(STDIN.read).fetch("source").fetch("tag")')"
+                                    if [ -z "$SDK_VERSION" ] || [ -z "$SOURCE_TAG" ]; then
+                                      echo "ERROR: 无法解析 AdQuantaAdsSDK.podspec 版本或 tag" >&2
+                                      exit 1
+                                    fi
+
+                                    if [ "$FORCE_BUILD_FLAG" = "true" ]; then
+                                      rm -rf Pods
+                                    fi
+
+                                    pod install --deployment --no-repo-update
+                                    pod spec lint AdQuantaAdsSDK.podspec --quick
+                                    plutil -lint adquanta-sdk-source/PrivacyInfo.xcprivacy
+
+                                    for test_script in ./Tests/*_contract_test.sh; do
+                                      if [ "$test_script" = "./Tests/sdk_scheme_build_contract_test.sh" ]; then
+                                        continue
+                                      fi
+                                      bash "$test_script"
+                                    done
+
+                                    ./Tests/sdk_scheme_build_contract_test.sh
+                                    ./Tests/host_pod_integration_test.sh
+                                    ./build_xcframework.sh
+                                    ./Tests/xcframework_host_integration_test.sh
+
+                                    xcodebuild \
+                                      -workspace adquanta-sdk-ios.xcworkspace \
+                                      -scheme adquanta-sdk-ios \
+                                      -configuration Debug \
+                                      -sdk iphonesimulator \
+                                      -destination 'generic/platform=iOS Simulator' \
+                                      CODE_SIGNING_ALLOWED=NO \
+                                      analyze
+
+                                    xcodebuild \
+                                      -workspace adquanta-sdk-ios.xcworkspace \
+                                      -scheme AdQuantaDemo \
+                                      -configuration Debug \
+                                      -sdk iphonesimulator \
+                                      -destination 'generic/platform=iOS Simulator' \
+                                      CODE_SIGNING_ALLOWED=NO \
+                                      build
+
+                                    ZIP_FILE="AdQuantaAdsSDK-${SDK_VERSION}-Core-XCFramework.zip"
+                                    if [ ! -f "$ZIP_FILE" ]; then
+                                      echo "ERROR: 未找到分发包 $ZIP_FILE" >&2
+                                      exit 1
+                                    fi
+
+                                    cat > "${WORKSPACE}/.ci-ios-meta.properties" <<EOF
+SDK_VERSION=${SDK_VERSION}
+SOURCE_TAG=${SOURCE_TAG}
+EOF
+                                '''
+                            }
+                        }
+
+                        def metaProps = parseKeyValues(readFile('.ci-ios-meta.properties'))
+                        env.SDK_VERSION = metaProps['SDK_VERSION'] ?: ''
+                        env.IOS_SOURCE_TAG = metaProps['SOURCE_TAG'] ?: ''
+                        if (!env.SDK_VERSION) {
+                            error('未获取到 iOS SDK 版本号')
+                        }
+
+                        archiveArtifacts artifacts: "ios/AdQuantaAdsSDK-${env.SDK_VERSION}-Core-XCFramework.zip", allowEmptyArchive: false
+
+                        env.CD_BUILD_OK = 'true'
+                        env.CD_VERIFY_OK = 'true'
+                        env.CD_DESC_EXTRA = "SDK v${env.SDK_VERSION}"
+                        cdStatus.update('构建中')
+                    } finally {
+                        sh 'rm -rf ios/.ci-ios-tmp .ci-ios-meta.properties'
+                    }
+                }
+            }
+        }
+
+        stage('发布审批') {
+            when {
+                expression {
+                    return env.CD_DRY_RUN != 'true' && env.CD_TRACK == 'prod' && env.CD_BUILD_OK == 'true'
+                }
+            }
+            agent none
+            steps {
+                script {
+                    cdStatus.update('待审批')
+                    node('build') {
+                        dingCard([
+                            credentialId: DINGTALK_CRED,
+                            project     : PROJECT_NAME,
+                            result      : 'wait',
+                            envName     : "${env.CD_BRANCH}→生产环境·待审批",
+                            headline    : "【iOS SDK】v${env.SDK_VERSION} 验证与 XCFramework 打包完成，待审批发布",
+                            whoLabel    : '写代码',
+                            who         : displayOr(env.GIT_AUTHOR, env.STARTER),
+                            rows        : [
+                                ['点构建', env.STARTER],
+                                ['版本', "v${env.SDK_VERSION}"],
+                                ['期望Tag', env.IOS_SOURCE_TAG],
+                                ['提交', "${env.GIT_SHA} (${env.CD_BRANCH})"],
+                                ['发布说明', prodApprovalGate.noteSummary()],
+                                ['说明', env.GIT_SUBJECT],
+                            ],
+                            tip         : "如需推送 ${SPECS_REPO_NAME}，请确认研发已手动打好并推送 Tag ${env.IOS_SOURCE_TAG}，再点「批准发布」。",
+                            atKeys      : [],
+                        ])
+                    }
+
+                    def extraNotice = """请选择发布方式：
+- specs_and_xcframework：校验手动 Tag（${env.IOS_SOURCE_TAG}）指向当前 HEAD 后推送 ${SPECS_REPO_NAME}（XCFramework 已归档在 Jenkins 构建记录）
+- xcframework_only：仅保留 Jenkins 构建记录归档的 XCFramework，不推送 ${SPECS_REPO_NAME}"""
+
+                    def gateRes = prodApprovalGate.require(
+                        project     : PROJECT_NAME,
+                        target      : PROD_GATE_TARGET,
+                        branch      : env.CD_BRANCH,
+                        version     : "v${env.SDK_VERSION} (${env.GIT_SHA})",
+                        ok          : '批准发布',
+                        timeoutHours: 24,
+                        extraNotice : extraNotice,
+                        parameters  : [
+                            choice(
+                                name: 'IOS_PUBLISH_MODE',
+                                choices: ['specs_and_xcframework', 'xcframework_only'],
+                                description: '生产发布方式'
+                            ),
+                        ],
+                    )
+                    def inputRes = gateRes.inputResult
+                    def mode = (inputRes instanceof Map) ? displayOr(inputRes['IOS_PUBLISH_MODE'], 'specs_and_xcframework') : 'specs_and_xcframework'
+                    env.CD_PROD_APPROVER = displayOr(gateRes.approver, '未知')
+                    env.IOS_PUBLISH_MODE = mode
+                    env.CD_PROD_TARGET = PROD_GATE_TARGET
+                    if (mode == 'xcframework_only') {
+                        env.CD_PROD_DEPLOYED = 'true'
+                        cdStatus.update('部署中')
+                    }
+                    cdStatus.update('部署中')
+                }
+            }
+        }
+
+        stage('部署生产') {
+            when {
+                beforeAgent true
+                expression {
+                    return env.CD_DRY_RUN != 'true' && env.CD_TRACK == 'prod' && env.CD_BUILD_OK == 'true' && env.IOS_PUBLISH_MODE == 'specs_and_xcframework'
+                }
+            }
+            agent { label 'mac-arm64' }
+            options { timeout(time: 45, unit: 'MINUTES') }
+            steps {
+                script {
+                    env.CD_ENV_LABEL = '生产环境'
+                    prodApprovalGate.assertApproved(
+                        deployStage: '部署生产',
+                        project    : PROJECT_NAME,
+                        target     : PROD_GATE_TARGET,
+                        branch     : env.CD_BRANCH,
+                        version    : "v${env.SDK_VERSION} (${env.GIT_SHA})",
+                    )
+
+                    goCheckout(repo: REPO_URL, credentialsId: CRED_ID, branch: env.CD_BRANCH, headSha: env.GIT_FULL, updateBuildMeta: false)
+
+                    try {
+                        sh 'rm -rf ios/.ci-ios-tmp && mkdir -p ios/.ci-ios-tmp && chmod 700 ios/.ci-ios-tmp'
+
+                        withCredentials([
+                            usernamePassword(credentialsId: CRED_ID, usernameVariable: 'GIT_ASKPASS_USER', passwordVariable: 'GIT_ASKPASS_PASS'),
+                        ]) {
+                            withEnv([
+                                "ADQUANTA_SPECS_REPO=${SPECS_REPO_NAME}",
+                                "SPECS_REPO_URL=${SPECS_REPO_URL}",
+                                "IOS_SOURCE_TAG=${env.IOS_SOURCE_TAG}",
+                                "EXPECTED_HEAD=${env.GIT_FULL}",
+                            ]) {
+                                sh '''#!/bin/bash
+                                    set -euo pipefail
+                                    export PATH="/opt/homebrew/bin:/usr/local/bin:${PATH}"
+                                    export LANG="${LANG:-en_US.UTF-8}"
+                                    export LC_ALL="${LC_ALL:-en_US.UTF-8}"
+
+                                    TMP_DIR="${WORKSPACE}/ios/.ci-ios-tmp"
+                                    trap 'rm -rf "$TMP_DIR"' EXIT
+
+                                    cat > "${TMP_DIR}/git-cred-helper.sh" <<'CRED_EOF'
+#!/bin/sh
+[ "$1" = "get" ] || exit 0
+printf 'username=%s\\npassword=%s\\n' "${GIT_ASKPASS_USER:-x-access-token}" "${GIT_ASKPASS_PASS:-}"
+CRED_EOF
+                                    chmod 700 "${TMP_DIR}/git-cred-helper.sh"
+
+                                    cat > "${TMP_DIR}/git-askpass.sh" <<'ASKPASS_EOF'
+#!/bin/sh
+case "$1" in
+  *Username*) printf '%s\\n' "${GIT_ASKPASS_USER:-x-access-token}" ;;
+  *Password*) printf '%s\\n' "${GIT_ASKPASS_PASS:-}" ;;
+  *) printf '\\n' ;;
+esac
+ASKPASS_EOF
+                                    chmod 700 "${TMP_DIR}/git-askpass.sh"
+
+                                    export GIT_CRED_HELPER_PATH="${TMP_DIR}/git-cred-helper.sh"
+                                    export GIT_CONFIG_COUNT=2
+                                    export GIT_CONFIG_KEY_0='credential.helper'
+                                    export GIT_CONFIG_VALUE_0=''
+                                    export GIT_CONFIG_KEY_1='credential.https://github.com.helper'
+                                    export GIT_CONFIG_VALUE_1='!"$GIT_CRED_HELPER_PATH"'
+                                    export GIT_ASKPASS="${TMP_DIR}/git-askpass.sh"
+                                    export GIT_TERMINAL_PROMPT=0
+
+                                    cd "${WORKSPACE}/ios"
+
+                                    git fetch --tags origin --force
+                                    if ! git rev-parse -q --verify "refs/tags/${IOS_SOURCE_TAG}" >/dev/null; then
+                                      echo "ERROR: 缺少 Tag ${IOS_SOURCE_TAG}，请研发合入 master 后先手动创建并推送该 Tag 再重跑本阶段。" >&2
+                                      exit 1
+                                    fi
+                                    tag_commit="$(git rev-parse "refs/tags/${IOS_SOURCE_TAG}^{commit}")"
+                                    if [ "$tag_commit" != "$EXPECTED_HEAD" ]; then
+                                      echo "ERROR: Tag ${IOS_SOURCE_TAG} 指向 ${tag_commit}，与当前 master 提交 ${EXPECTED_HEAD} 不一致。" >&2
+                                      exit 1
+                                    fi
+
+                                    SPECS_DIR="${HOME}/.cocoapods/repos/${ADQUANTA_SPECS_REPO}"
+                                    if [ ! -d "$SPECS_DIR" ]; then
+                                      pod repo add "${ADQUANTA_SPECS_REPO}" "${SPECS_REPO_URL}"
+                                    else
+                                      git -C "$SPECS_DIR" remote set-url origin "${SPECS_REPO_URL}"
+                                      pod repo update "${ADQUANTA_SPECS_REPO}"
+                                    fi
+
+                                    ./Scripts/release_cocoapods.sh --publish
+                                '''
+                            }
+                        }
+
+                        env.IOS_SPECS_STATUS = "published (${SPECS_REPO_NAME})"
+                        env.CD_PROD_DEPLOYED = 'true'
+                        cdStatus.update('部署中')
+                    } finally {
+                        sh 'rm -rf ios/.ci-ios-tmp'
+                    }
+                }
+            }
+        }
+    }
+    post {
+        success {
+            script {
+                if (currentBuild.result == 'NOT_BUILT') {
+                    return
+                }
+                if (env.CD_DRY_RUN == 'true') {
+                    currentBuild.description = "演练完成｜${env.CD_BRANCH ?: ''}｜${env.GIT_SHA ?: ''}"
+                    return
+                }
+                cdStatus.finish('success')
+                def ver = env.SDK_VERSION ? "v${env.SDK_VERSION}" : ''
+                def atWho = (env.GIT_AUTHOR && env.GIT_AUTHOR_IS_BOT != 'true') ? env.GIT_AUTHOR : env.STARTER
+                node('build') {
+                    prodApprovalGate.recordResult('SUCCESS', [
+                        project: PROJECT_NAME,
+                        target : PROD_GATE_TARGET,
+                        branch : env.CD_BRANCH ?: '',
+                        version: env.SDK_VERSION ? "v${env.SDK_VERSION} (${env.GIT_SHA})" : (env.GIT_SHA ?: ''),
+                        archive: true,
+                    ])
+                    try {
+                        if (env.CD_PROD_DEPLOYED == 'true') {
+                            dingCard([
+                                credentialId: DINGTALK_CRED,
+                                project     : PROJECT_NAME,
+                                result      : 'success',
+                                envName     : "${env.CD_BRANCH}→生产环境(${env.IOS_PUBLISH_MODE})",
+                                headline    : "【iOS SDK】v${env.SDK_VERSION} 生产发布成功",
+                                whoLabel    : '发布人',
+                                who         : displayOr(env.CD_PROD_APPROVER, '未知'),
+                                rows        : [
+                                    ['点构建', env.STARTER],
+                                    ['写代码', env.GIT_AUTHOR],
+                                    ['版本', ver],
+                                    ['Specs', env.IOS_SPECS_STATUS ?: '跳过'],
+                                    ['发布说明', prodApprovalGate.noteSummary()],
+                                    ['提交', env.GIT_SHA],
+                                    ['说明', env.GIT_SUBJECT],
+                                ],
+                                tip         : 'XCFramework 离线包及审计记录已归档至 Jenkins 本次构建记录，可直接下载。',
+                                atKeys      : atWho ? [atWho] : [],
+                            ])
+                        } else {
+                            dingCard([
+                                credentialId: DINGTALK_CRED,
+                                project     : PROJECT_NAME,
+                                result      : 'success',
+                                envName     : "${env.CD_BRANCH}→测试验证",
+                                headline    : "【iOS SDK】v${env.SDK_VERSION} 门禁与 XCFramework 打包完成",
+                                whoLabel    : '写代码',
+                                who         : displayOr(env.GIT_AUTHOR, env.STARTER),
+                                rows        : [
+                                    ['点构建', env.STARTER],
+                                    ['版本', ver],
+                                    ['提交', env.GIT_SHA],
+                                    ['说明', env.GIT_SUBJECT],
+                                ],
+                                tip         : 'XCFramework 测试包已归档至 Jenkins 本次构建记录，可直接下载。',
+                                atKeys      : atWho ? [atWho] : [],
+                            ])
+                        }
+                    } catch (Throwable t) {
+                        echo "dingCard skipped: ${t}"
+                    }
+                }
+            }
+        }
+        failure {
+            script {
+                cdStatus.finish('failure')
+                def atWho = (env.GIT_AUTHOR && env.GIT_AUTHOR_IS_BOT != 'true') ? env.GIT_AUTHOR : env.STARTER
+                node('build') {
+                    prodApprovalGate.recordResult('FAILED', [
+                        project: PROJECT_NAME,
+                        target : PROD_GATE_TARGET,
+                        branch : env.CD_BRANCH ?: '',
+                        version: env.SDK_VERSION ? "v${env.SDK_VERSION} (${env.GIT_SHA})" : (env.GIT_SHA ?: ''),
+                        archive: true,
+                    ])
+                    try {
+                        dingCard([
+                            credentialId: DINGTALK_CRED,
+                            project     : PROJECT_NAME,
+                            result      : 'fail',
+                            envName     : "${env.CD_BRANCH ?: 'ios'}·${env.CD_ENV_LABEL ?: '构建'}",
+                            headline    : "【iOS SDK】${env.CD_ENV_LABEL == '生产环境' ? '生产发布失败' : '检查/打包失败'}",
+                            whoLabel    : env.CD_PROD_APPROVER ? '发布人' : '写代码',
+                            who         : env.CD_PROD_APPROVER ?: (env.GIT_AUTHOR ?: (env.STARTER ?: '未知')),
+                            rows        : [
+                                ['点构建', env.STARTER],
+                                ['版本', env.SDK_VERSION ? "v${env.SDK_VERSION}" : ''],
+                                ['发布说明', prodApprovalGate.noteSummary()],
+                                ['提交', env.GIT_SHA],
+                                ['说明', env.GIT_SUBJECT],
+                            ],
+                            atKeys      : atWho ? [atWho] : [],
+                        ])
+                    } catch (Throwable t) {
+                        echo "dingCard skipped: ${t}"
+                    }
+                }
+            }
+        }
+        aborted {
+            script {
+                cdStatus.finish('aborted')
+                node('build') {
+                    prodApprovalGate.recordResult('ABORTED', [
+                        project: PROJECT_NAME,
+                        target : PROD_GATE_TARGET,
+                        branch : env.CD_BRANCH ?: '',
+                        version: env.SDK_VERSION ? "v${env.SDK_VERSION} (${env.GIT_SHA})" : (env.GIT_SHA ?: ''),
+                        archive: true,
+                    ])
+                    try {
+                        dingCard([
+                            credentialId: DINGTALK_CRED,
+                            project     : PROJECT_NAME,
+                            result      : 'cancel',
+                            envName     : "${env.CD_BRANCH ?: 'ios'}·已取消",
+                            headline    : "【iOS SDK】已取消（${env.CD_BUILD_OK == 'true' ? '停在发布审批' : '停在构建阶段'}）",
+                            whoLabel    : '发起人',
+                            who         : displayOr(env.STARTER, '系统'),
+                            rows        : [
+                                ['版本', env.SDK_VERSION ? "v${env.SDK_VERSION}" : ''],
+                                ['发布说明', prodApprovalGate.noteSummary()],
+                                ['提交', env.GIT_SHA],
+                                ['说明', env.GIT_SUBJECT],
+                            ],
+                            atKeys      : [],
+                        ])
+                    } catch (Throwable t) {
+                        echo "dingCard skipped: ${t}"
+                    }
+                }
+            }
+        }
+    }
+}
+
+def displayOr(Object raw, String fallback = '') {
+    def t = raw?.toString()?.trim()
+    return (t && t != 'null') ? t : fallback
+}
+
+def firstText(Object... items) {
+    for (def item : items) {
+        def text = item?.toString()?.trim()
+        if (text && text != 'null') {
+            return text
+        }
+    }
+    return ''
+}
+
+def parseKeyValues(String content) {
+    def result = [:]
+    if (!content) {
+        return result
+    }
+    for (def raw : content.readLines()) {
+        def line = raw?.trim()
+        if (!line || line.startsWith('#')) {
+            continue
+        }
+        def idx = line.indexOf('=')
+        if (idx > 0) {
+            def k = line.substring(0, idx).trim()
+            def v = line.substring(idx + 1).trim()
+            result[k] = v
+        }
+    }
+    return result
+}

@@ -1,27 +1,24 @@
-// 新 Go 项目 CD 示例：复制后只改参数。
-// test：向 test 提 PR，auto-ci 结论为 No findings 后自动合并并部署（自动审批）。
-// master：人合并后，先点测发再点正式。直接推 test 不会构建。
-// 部署按《服务器目录标准.md》：/data/stacks/<stack>/docker-compose.yml + /data/volumes/。
-
+// 新 Go 项目。复制后只改与默认值不同的字段。参数由流水线生成，不要写 properties。
+// 发布：侧栏「发布」。推代码不自动部署。先 DRY_RUN，再发测试环境。
 @Library('jenkins-library@master') _
 
 goCdPipeline(
-    projectName       : 'your-app',
-    repo              : 'https://github.com/Ad-Quanta/your-app.git',
-    credentialsId     : 'github-token',
-    image             : 'golang:1.27.4',
-    testCmd           : 'make test-ci',
-    checkMigrations   : false,
-    dingtalkCredential: 'dingtalk-webhook',
-    registryCredential: 'volcengine-registry',
-    apifoxCredential  : 'apifox-token',
-    testBranch        : 'test',
-    prodBranch        : 'master',
-    testDeployTarget  : 'test-xxx',
-    prodDeployTarget  : 'prod-xxx',
-    deployHost        : '10.0.30.155',
-    // 正式发布不写死名单：任务上有发布权限的人都能点，标题写实际点击的人
-    env: [
-        GOPROXY: 'https://goproxy.cn,direct'
-    ]
+    projectName: 'your-app',
+    repo       : 'https://github.com/Ad-Quanta/your-app.git',
+    build      : [
+        dockerfile           : 'Dockerfile',
+        goImageFromDockerfile: true,
+        entry                : 'your-app',
+    ],
+    deploy     : [
+        composeFile  : 'docker/docker-compose.yaml',
+        containerPort: '8080',
+        services     : [[
+            name     : 'app',
+            container: 'your-app-app',
+            health   : [type: 'http', path: '/healthz', ok: [200]],
+        ]],
+    ],
+    test       : [target: 'test-214', publishPort: '18000'],
+    prod       : [target: 'prod-5', publishPort: '18000'],
 )

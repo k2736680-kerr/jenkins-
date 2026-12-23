@@ -12,7 +12,7 @@ def run(Map env, String kind, boolean terminal = true) {
 check('审批超时：描述重写，没有待审批') {
     def r = run([CD_TRACK: 'prod', CD_BRANCH: 'main', GIT_SHA: '8ac23def0', CD_PROD_APPROVAL_STATUS: 'TIMEOUT', CD_RELEASE_NOTE: 'fix x'], 'aborted')
     assert r.text == '审批超时' && r.desc.contains('结果 审批超时') && !r.desc.contains('待审批')
-    assert r.name == '#125 正式发布 · 8ac23de'
+    assert r.name == '#125 生产发布 · 8ac23de'
     assert r.desc.contains('发布环境 生产环境') && r.desc.contains('分支 main') && r.desc.contains('Commit 8ac23de') && r.desc.contains('发布说明 fix x')
 }
 check('审批拒绝') { assert run([CD_PROD_APPROVAL_STATUS: 'REJECTED'], 'aborted').text == '审批拒绝' }

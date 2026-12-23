@@ -256,7 +256,7 @@ def require(Map cfg = [:]) {
     def allowedList = allowed.split(',').collect { it.trim() }.findAll { it }
 
     def lines = [
-        '【正式发布审批】',
+        '【发布审批】',
         "项目：${project}（${target}）",
         "版本：${branch ? branch + ' @ ' : ''}${version ?: '未知'}",
         "申请人：${env.CD_REQUESTER_NAME ?: '未知'}",

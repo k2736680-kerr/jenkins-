@@ -97,7 +97,7 @@ PR：#${pr.number} ${pr.title}
         ]
         if (track == 'prod') {
             if (!allowedStr) {
-                error('没有可批准正式发布的账号。请在任务权限里授予「生产环境发布」。')
+                error('没有可批准生产环境发布的账号。请在任务权限里授予「生产环境发布」。')
             }
             inputArgs.submitter = allowedStr
         }

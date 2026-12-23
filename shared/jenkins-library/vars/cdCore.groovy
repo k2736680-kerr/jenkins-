@@ -170,6 +170,7 @@ def call(String stack, Map cfg0, Map hooks) {
                                     imgPlan = cdImageCheck.plan(img, [sourceHash: src.hash, cache: cache])
                                 }
 
+                                hooks.verify.call(c, imgPlan)
                                 if (imgPlan?.allExist) {
                                     // 镜像复用判断
                                     env.CD_IMAGE_REUSED = 'true'
@@ -178,7 +179,6 @@ def call(String stack, Map cfg0, Map hooks) {
                                     cdImageCheck.applyEnv(img, imgPlan)
                                     cdImageCache.record(img, imgPlan)
                                 } else {
-                                    hooks.verify.call(c, imgPlan)
                                     if (needBuildOrDeploy) {
                                         hooks.build.call(c, imgPlan)
                                         cdImageCache.record(img, imgPlan)

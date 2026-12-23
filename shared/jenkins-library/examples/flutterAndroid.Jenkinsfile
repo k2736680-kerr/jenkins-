@@ -1,26 +1,17 @@
-// Flutter Android 标准任务脚本样板（贴进 Jenkins 任务配置即可；需先在对应文件夹录入凭据）。
+// Flutter Android 标准任务。参数、状态、审批与其他栈一致。不要自己写 properties。
+// 复制 projects 里现网脚本时，照 projects/flutter-ci/Jenkinsfile.stepfit-android。
 @Library('jenkins-library@master') _
 
-properties([parameters(flutterParams(testBranch: 'test', prodBranch: 'master'))])
+if (cdParamsGuard { properties([parameters(cdParams(stack: 'flutter', backup: false))]) }) { return }
 
 flutterAndroidPipeline(
-    projectName        : 'my-flutter-app',
-    repo               : 'https://github.com/Ad-Quanta/my-flutter-app.git',
-    credentialsId      : 'github-token',
-    testBranch         : 'test',
-    prodBranch         : 'master',
-    enableProd         : true,
-
-    packageName        : 'com.example.app',
-    dartDefines        : ['ADS_ENABLED=true'],
-    buildApk           : false,
-
-    // 推荐按 app-products/<app>/ 文件夹隔离凭据
-    keystoreCred       : 'app-my-app-android-jks',
-    storePassCred      : 'app-my-app-android-store-pass',
-    keyPassCred        : 'app-my-app-android-key-pass',
-    keyAlias           : 'upload',
-    playServiceAccCred : 'app-my-app-play-json',
-
-    dingtalkCredential : 'dingtalk-webhook',
+    projectName       : 'my-flutter-app',
+    repo              : 'https://github.com/Ad-Quanta/my-flutter-app.git',
+    autoMergePr       : true,
+    packageName       : 'com.example.app',
+    keystoreCred      : 'app-my-app-android-jks',
+    storePassCred     : 'app-my-app-android-store-pass',
+    keyPassCred       : 'app-my-app-android-key-pass',
+    keyAlias          : 'upload',
+    playServiceAccCred: 'app-my-app-play-json',
 )

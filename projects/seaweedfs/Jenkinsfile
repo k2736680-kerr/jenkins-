@@ -1,5 +1,13 @@
 @Library('jenkins-library@master') _
 
+if (cdParamsGuard { properties([parameters([
+    choice(name: 'TARGET', choices: ['all', 'control', 'volumes'], description: '部署范围：控制面、Volume 节点或全部'),
+    text(name: 'RELEASE_NOTE', defaultValue: '',
+         description: '【生产环境发布必填】本次 SeaweedFS 变更内容、影响范围及风险说明（不得为空或仅空白字符）'),
+    booleanParam(name: 'DRY_RUN', defaultValue: false,
+         description: '【运维】演练：只检查 SSH 连通和部署脚本，不审批、不执行 deploy.sh'),
+])]) }) { return }
+
 pipeline {
   options {
     timeout(time: 45, unit: 'MINUTES')
@@ -7,10 +15,6 @@ pipeline {
     buildDiscarder(logRotator(numToKeepStr: '20'))
   }
   agent none
-  parameters {
-    choice(name: 'TARGET', choices: ['all', 'control', 'volumes'], description: 'Deploy scope')
-    text(name: 'RELEASE_NOTE', defaultValue: '', description: '【正式部署必填】本次 SeaweedFS 变更内容、影响范围及风险说明（不得为空或仅空白字符）')
-  }
   environment {
     STACK_DIR = '/data/stacks/seaweedfs'
     CONTROL_CRED = 'martech-test-ssh'
@@ -18,24 +22,46 @@ pipeline {
     WORKER_CRED = 'prod-deploy-ssh'
   }
   stages {
-    stage('校验发布说明') {
+    stage('构建验证') {
+      agent { label 'build' }
       steps {
         script {
           env.STARTER = opsAction.starterName()
           env.CD_TRACK = 'prod'
           env.CD_BRANCH = "TARGET=${params.TARGET}"
           env.CD_PROD_TARGET = "SeaweedFS (${params.TARGET})"
-          prodApprovalGate.validateReleaseNote(
-            project: 'seaweedfs',
-            target : env.CD_PROD_TARGET,
-            branch : env.CD_BRANCH,
-          )
+          env.GIT_SHA = params.TARGET
+          cdStatus.update('构建中')
+          withCredentials([sshUserPrivateKey(credentialsId: env.CONTROL_CRED, keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+            sh '''set -euo pipefail
+              ssh -i "$SSH_KEY" -p 22 -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 "$SSH_USER@$CONTROL_HOST" "test -x $STACK_DIR/deploy.sh && test -d $STACK_DIR"
+            '''
+          }
+          withCredentials([sshUserPrivateKey(credentialsId: env.WORKER_CRED, keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+            sh '''set -euo pipefail
+              for ip in 10.0.30.2 10.0.30.3 10.0.30.4 10.0.30.5 10.0.30.6; do
+                ssh -i "$SSH_KEY" -p 22 -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 "deploy@$ip" "test -x /data/stacks/seaweedfs/deploy.sh"
+              done
+            '''
+          }
+          if (params.DRY_RUN?.toString() == 'true') {
+            env.CD_DRY_RUN = 'true'
+            currentBuild.description = "演练完成｜${env.CD_BRANCH}｜seaweedfs"
+          } else {
+            prodApprovalGate.validateReleaseNote(
+              project: 'seaweedfs',
+              target : env.CD_PROD_TARGET,
+              branch : env.CD_BRANCH,
+            )
+          }
         }
       }
     }
     stage('发布审批') {
+      when { expression { return env.CD_DRY_RUN != 'true' } }
       steps {
         script {
+          cdStatus.update('待审批')
           prodApprovalGate.require(
             project     : 'seaweedfs',
             target      : env.CD_PROD_TARGET,
@@ -45,15 +71,24 @@ pipeline {
             timeoutHours: 24,
             extraNotice : 'SeaweedFS 基础设施部署，涉及 155 控制面和/或 worker 节点；拒绝或取消不会执行。',
           )
+          cdStatus.update('部署中')
+        }
+      }
+    }
+    stage('部署生产') {
+      when { expression { return env.CD_DRY_RUN != 'true' } }
+      steps {
+        script {
+          prodApprovalGate.assertApproved(deployStage: '部署生产', project: 'seaweedfs')
         }
       }
     }
     stage('Control plane') {
-      when { expression { params.TARGET in ['all', 'control'] } }
+      when { expression { return env.CD_DRY_RUN != 'true' && params.TARGET in ['all', 'control'] } }
       agent { label 'build' }
       steps {
         script {
-          prodApprovalGate.assertApproved(deployStage: ['Control plane', 'Volume nodes'], project: 'seaweedfs')
+          prodApprovalGate.assertApproved(deployStage: ['部署生产', 'Control plane', 'Volume nodes'], project: 'seaweedfs')
         }
         withCredentials([sshUserPrivateKey(credentialsId: env.CONTROL_CRED, keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
           sh '''
@@ -65,11 +100,11 @@ pipeline {
       }
     }
     stage('Volume nodes') {
-      when { expression { params.TARGET in ['all', 'volumes'] } }
+      when { expression { return env.CD_DRY_RUN != 'true' && params.TARGET in ['all', 'volumes'] } }
       agent { label 'build' }
       steps {
         script {
-          prodApprovalGate.assertApproved(deployStage: ['Control plane', 'Volume nodes'], project: 'seaweedfs')
+          prodApprovalGate.assertApproved(deployStage: ['部署生产', 'Control plane', 'Volume nodes'], project: 'seaweedfs')
         }
         withCredentials([sshUserPrivateKey(credentialsId: env.WORKER_CRED, keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
           sh '''
@@ -81,8 +116,8 @@ pipeline {
         }
       }
     }
-    stage('Verify') {
-      when { expression { params.TARGET in ['all', 'control', 'volumes'] } }
+    stage('结果校验') {
+      when { expression { return env.CD_DRY_RUN != 'true' && params.TARGET in ['all', 'control', 'volumes'] } }
       agent { label 'build' }
       steps {
         sh '''
@@ -92,12 +127,22 @@ pipeline {
           test "$count" -ge 5
           curl -fsS http://10.0.30.155:18888 >/dev/null
         '''
+        script { env.CD_PROD_DEPLOYED = 'true' }
       }
     }
   }
   post {
-    success { script { prodApprovalGate.recordResult('SUCCESS', [project: 'seaweedfs']) } }
-    failure { script { prodApprovalGate.recordResult('FAILURE', [project: 'seaweedfs']) } }
-    aborted { script { prodApprovalGate.recordResult('ABORTED', [project: 'seaweedfs']) } }
+    success {
+      script {
+        if (env.CD_DRY_RUN == 'true') {
+          currentBuild.description = "演练完成｜TARGET=${params.TARGET}｜seaweedfs"
+        } else if (env.CD_PROD_DEPLOYED == 'true') {
+          cdStatus.finish('success')
+          prodApprovalGate.recordResult('SUCCESS', [project: 'seaweedfs'])
+        }
+      }
+    }
+    failure { script { cdStatus.finish('failure'); prodApprovalGate.recordResult('FAILURE', [project: 'seaweedfs']) } }
+    aborted { script { cdStatus.finish('aborted'); prodApprovalGate.recordResult('ABORTED', [project: 'seaweedfs']) } }
   }
 }

@@ -1,8 +1,9 @@
 // 构建并推送 Flutter Android CI 基础镜像到火山仓（不需要 worker SSH，在 Jenkins 上直接跑）。
-// 使用线上已有的 @master 共享库，不依赖 155 mirror 先拉新分支。
+// 使用线上 @master 共享库；生产环境（master）构建推送前须填写发布说明并经管理员审批。
 @Library('jenkins-library@master') _
 
-properties([parameters(goParams(testBranch: 'feat/flutter-cd', prodBranch: 'master'))])
+// 参数统一由 cdParams 生成；换新脚本后的第一次运行只刷新参数页（cdParamsGuard）。
+if (cdParamsGuard { properties([parameters(cdParams(stack: 'go', testBranch: 'feat/flutter-cd', prodBranch: 'master', backup: false))]) }) { return }
 
 def PROJECT_NAME = 'flutter-ci'
 def REPO_URL = 'https://github.com/Ad-Quanta/jenkins-library.git'
@@ -15,14 +16,23 @@ def reqBranch = (params.BRANCH && params.BRANCH != 'test') ? params.BRANCH.toStr
 def forceBuild = (params.FORCE_BUILD == true || params.FORCE_BUILD?.toString() == 'true')
 
 if (envChoice == 'prod' && reqBranch != 'master') {
-    error("正式构建镜像只能选 master 分支（当前选择: ${reqBranch}）")
+    error("生产环境构建镜像只能选 master 分支（当前选择: ${reqBranch}）")
 }
 
 node('build') {
     env.STARTER = opsAction.starterName()
     env.CD_TRACK = envChoice
     env.CD_BRANCH = reqBranch
-    env.CD_ENV_LABEL = (envChoice == 'prod') ? '正式' : '测试'
+    env.CD_ENV_LABEL = (envChoice == 'prod') ? '生产环境' : '测试环境'
+    env.CD_PROD_TARGET = '火山仓 Flutter CI 基础镜像'
+
+    if (envChoice == 'prod') {
+        prodApprovalGate.validateReleaseNote(
+            project: PROJECT_NAME,
+            target : env.CD_PROD_TARGET,
+            branch : reqBranch,
+        )
+    }
 
     opsAction.record(
         [project: PROJECT_NAME, envs: [:]],
@@ -42,7 +52,30 @@ node('build') {
                 currentBuild.displayName = "#${env.BUILD_NUMBER} ${reqBranch} ${env.GIT_SHA}"
             }
 
+            if (params.DRY_RUN == true || params.DRY_RUN?.toString() == 'true') {
+                echo 'DRY_RUN：只检出并校验仓库，不构建、不推送、不审批'
+                currentBuild.description = "演练完成｜${reqBranch}｜${env.GIT_SHA ?: ''}"
+                return
+            }
+
+            if (envChoice == 'prod') {
+                stage('发布审批') {
+                    prodApprovalGate.require(
+                        project     : PROJECT_NAME,
+                        target      : env.CD_PROD_TARGET,
+                        branch      : reqBranch,
+                        version     : env.GIT_SHA,
+                        ok          : '批准发布',
+                        timeoutHours: 24,
+                        extraNotice : "作者：${env.GIT_AUTHOR ?: '未知'}\n提交说明：${env.GIT_SUBJECT ?: ''}",
+                    )
+                }
+            }
+
             stage('构建并推送基础镜像') {
+                if (envChoice == 'prod') {
+                    prodApprovalGate.assertApproved(deployStage: '构建并推送基础镜像', project: PROJECT_NAME)
+                }
                 withCredentials([
                     usernamePassword(credentialsId: REGISTRY_CRED, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD'),
                 ]) {
@@ -58,6 +91,9 @@ node('build') {
                 }
             }
 
+            if (envChoice == 'prod') {
+                prodApprovalGate.recordResult('SUCCESS', [project: PROJECT_NAME, archive: true])
+            }
             def atWho = (env.GIT_AUTHOR && env.GIT_AUTHOR_IS_BOT != 'true') ? env.GIT_AUTHOR : env.STARTER
             dingCard([
                 credentialId: DINGTALK_CRED,
@@ -76,6 +112,9 @@ node('build') {
                 atKeys      : atWho ? [atWho] : [],
             ])
         } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+            if (envChoice == 'prod') {
+                try { prodApprovalGate.recordResult('ABORTED', [project: PROJECT_NAME, archive: true]) } catch (Throwable ignored) {}
+            }
             try {
                 dingCard([
                     credentialId: DINGTALK_CRED,
@@ -91,6 +130,9 @@ node('build') {
             } catch (Throwable ignored) {}
             throw e
         } catch (Throwable t) {
+            if (envChoice == 'prod') {
+                try { prodApprovalGate.recordResult('FAILURE', [project: PROJECT_NAME, archive: true]) } catch (Throwable ignored) {}
+            }
             try {
                 def atWho = (env.GIT_AUTHOR && env.GIT_AUTHOR_IS_BOT != 'true') ? env.GIT_AUTHOR : env.STARTER
                 dingCard([

@@ -110,10 +110,10 @@ def call(Map cfg = [:]) {
                         env.CD_BRANCH = useBranch
                         env.CD_ENV_LABEL = (resolvedTrack.track == 'prod') ? '正式分支' : '测试'
                         if (enableProd && resolvedTrack.track == 'prod') {
-                            env.CD_PROD_TARGET = 'Google Play 正式轨'
+                            env.CD_PROD_TARGET = 'Google Play 生产轨'
                             prodApprovalGate.validateReleaseNote(
                                 project: "${projectName}-android",
-                                target : 'Google Play 正式轨',
+                                target : 'Google Play 生产轨',
                                 branch : useBranch,
                             )
                         }
@@ -434,7 +434,7 @@ CONTAINER_EOF
                                     credentialId: dingtalkCredential,
                                     project     : "${projectName}-android",
                                     result      : 'wait',
-                                    envName     : "${env.CD_BRANCH}→Play正式·待审批",
+                                    envName     : "${env.CD_BRANCH}→生产环境·待审批",
                                     headline    : "【Android】v${env.FLUTTER_VERSION_NAME} (${env.FLUTTER_VERSION_CODE}) 构建完成，待审批发布 Google Play",
                                     whoLabel    : '写代码',
                                     who         : displayOr(env.GIT_AUTHOR, env.STARTER),
@@ -453,7 +453,7 @@ CONTAINER_EOF
 
                         def approved = prodApprovalGate.require(
                             project     : "${projectName}-android",
-                            target      : 'Google Play 正式轨',
+                            target      : 'Google Play 生产轨',
                             branch      : env.CD_BRANCH,
                             version     : "v${env.FLUTTER_VERSION_NAME} (${env.FLUTTER_VERSION_CODE}) / ${env.GIT_SHA}",
                             ok          : '批准发布',
@@ -463,7 +463,7 @@ CONTAINER_EOF
                                 choice(
                                     name: 'ROLLOUT',
                                     choices: rolloutChoices,
-                                    description: 'Google Play 正式轨灰度比例（1.0 为全量发布）'
+                                    description: 'Google Play 生产轨灰度比例（1.0 为全量发布）'
                                 ),
                             ],
                         )
@@ -572,8 +572,8 @@ CONTAINER_EOF
                                 credentialId: dingtalkCredential,
                                 project     : "${projectName}-android",
                                 result      : 'success',
-                                envName     : "${env.CD_BRANCH}→Play正式",
-                                headline    : "【Android】已发布 Google Play 正式轨（比例 ${env.FLUTTER_PLAY_ROLLOUT}）",
+                                envName     : "${env.CD_BRANCH}→生产环境",
+                                headline    : "【Android】已发布 Google Play 生产轨（比例 ${env.FLUTTER_PLAY_ROLLOUT}）",
                                 whoLabel    : '发布人',
                                 who         : displayOr(env.CD_PROD_APPROVER, '未知'),
                                 rows        : [
@@ -623,7 +623,7 @@ CONTAINER_EOF
                             project     : "${projectName}-android",
                             result      : 'fail',
                             envName     : "${env.CD_BRANCH ?: 'android'}·${env.CD_ENV_LABEL ?: '构建'}",
-                            headline    : "【Android】${env.CD_ENV_LABEL == '正式' ? 'Google Play 正式发布失败' : '构建/上传失败'}",
+                            headline    : "【Android】${env.CD_ENV_LABEL == '正式' ? 'Google Play 生产发布失败' : '构建/上传失败'}",
                             whoLabel    : env.CD_PROD_APPROVER ? '发布人' : '写代码',
                             who         : env.CD_PROD_APPROVER ?: (env.GIT_AUTHOR ?: (env.STARTER ?: '未知')),
                             rows        : [

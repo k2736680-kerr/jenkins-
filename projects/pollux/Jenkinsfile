@@ -1,7 +1,7 @@
 @Library('jenkins-library@master') _
 
 // pollux（PHP 多容器：app + scheduler）：业务仓根 Dockerfile（ARG TARGETARCH）+ docker/
-// 测试 / 正式端口均为 18008；正式须人工发布生产环境。
+// 测试环境和生产环境端口均为 18008；生产环境须从侧栏「发布」人工发布。
 
 phpCdPipeline(
     projectName       : 'pollux',

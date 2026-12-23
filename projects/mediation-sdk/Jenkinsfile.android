@@ -1,0 +1,794 @@
+// AdQuanta Android SDK 构建与发布流水线（worker 容器化构建 + 阿里云 Maven / Maven Central 发布）
+//
+// 流程：
+//   ENV=test → 检出（非 master）→ 容器内全量检查与打包（不注入生产环境 MiniGame 凭据）→ Jenkins archiveArtifacts 归档
+//   ENV=prod → 检出（锁 master）→ 校验 RELEASE_NOTE → 容器内全量检查与打包 → prodApprovalGate 人工审批选目标
+//              → 幂等校验并发布阿里云 Maven / Maven Central → 审计记录与归档
+
+@Library('jenkins-library@master') _
+
+if (cdParamsGuard { properties([parameters(cdParams(stack: 'go', testBranch: 'test', prodBranch: 'master', backup: false))]) }) { return }
+
+def PROJECT_NAME = 'mediation-sdk-android'
+def REPO_URL = 'https://github.com/Ad-Quanta/mediation-sdk.git'
+def CRED_ID = 'github-token'
+def REGISTRY_CRED = 'volcengine-registry'
+def DINGTALK_CRED = 'dingtalk-webhook'
+def INTERNAL_MAVEN_URL = 'https://packages.aliyun.com/5f53a99c6207a1a8b17fadc3/maven/2030814-snapshot-fsko1u'
+def ANDROID_CI_IMAGE = 'moyoung-cn-guangzhou.cr.volces.com/service/flutter-ci:3.41.8-jdk17-r1-amd64'
+def GRADLE_CACHE_VOL = 'adquanta-android-gradle-cache'
+def TEST_BRANCH = 'test'
+def PROD_BRANCH = 'master'
+def PROD_GATE_TARGET = 'maven'
+
+opsAction.record(
+    [project: PROJECT_NAME, envs: [:]],
+    [
+        repo         : REPO_URL,
+        credentialsId: CRED_ID,
+        testBranch   : TEST_BRANCH,
+        prodBranch   : PROD_BRANCH,
+        enableProd   : true,
+    ]
+)
+
+pipeline {
+    agent none
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        preserveStashes(buildCount: 5)
+        skipDefaultCheckout()
+    }
+    stages {
+        stage('验证与构建') {
+            agent { label 'build' }
+            options { timeout(time: 60, unit: 'MINUTES') }
+            steps {
+                script {
+                    env.STARTER = opsAction.starterName()
+                    def resolvedTrack = cdResolveTrack(
+                        testBranch: TEST_BRANCH,
+                        prodBranch: PROD_BRANCH,
+                        enableProd: true,
+                        env       : params['ENV'],
+                        branch    : firstText(params['BRANCH'], env.BRANCH_NAME, TEST_BRANCH),
+                    )
+                    if (resolvedTrack.notBuilt) {
+                        echo resolvedTrack.fatal
+                        currentBuild.result = 'NOT_BUILT'
+                        return
+                    }
+                    if (resolvedTrack.fatal) {
+                        error(resolvedTrack.fatal)
+                    }
+
+                    def useBranch = resolvedTrack.branch
+                    def isProd = (resolvedTrack.track == 'prod')
+                    env.CD_TRACK = resolvedTrack.track
+                    env.CD_BRANCH = useBranch
+                    env.CD_ENV_LABEL = isProd ? '生产环境' : '测试环境'
+
+                    def forceBuild = (params['FORCE_BUILD'] == true || params['FORCE_BUILD']?.toString() == 'true')
+                    goCheckout(repo: REPO_URL, credentialsId: CRED_ID, branch: useBranch)
+
+                    def sdkVersion = sh(
+                        script: '''sed -nE "s/^version = '([^']+)'/\\1/p" android/android-sdk/build.gradle | head -n1''',
+                        returnStdout: true
+                    ).trim()
+                    if (!sdkVersion) {
+                        error('无法从 android/android-sdk/build.gradle 读取 version')
+                    }
+                    env.SDK_VERSION = sdkVersion
+
+                    env.CD_DESC_EXTRA = "SDK v${sdkVersion}"
+                    cdStatus.update('构建中')
+
+                    if (params['DRY_RUN'] == true || params['DRY_RUN']?.toString() == 'true') {
+                        env.CD_DRY_RUN = 'true'
+                        currentBuild.description = "演练完成｜${useBranch}｜${env.GIT_SHA}"
+                        return
+                    }
+
+                    if (isProd) {
+                        prodApprovalGate.validateReleaseNote(
+                            project: PROJECT_NAME,
+                            target : PROD_GATE_TARGET,
+                            branch : useBranch,
+                            version: "v${sdkVersion} (${env.GIT_SHA})",
+                        )
+                    }
+
+                    try {
+                        sh '''#!/bin/bash
+                            set -euo pipefail
+                            rm -rf android/.ci-android-tmp android/android-sdk/libs/unite-sdk-*.aar \
+                              android/android-sdk/build android/demo-app/build
+                            mkdir -p android/.ci-android-tmp
+                            chmod 700 android/.ci-android-tmp
+                        '''
+
+                        // Only bind production MiniGame credentials on the prod track; test builds leave them unset.
+                        def credBindings = [
+                            usernamePassword(credentialsId: REGISTRY_CRED, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD'),
+                        ]
+                        if (isProd) {
+                            credBindings << string(credentialsId: 'mediation-sdk-minigame-client-id', variable: 'ADQUANTA_MINIGAME_CLIENT_ID')
+                            credBindings << string(credentialsId: 'mediation-sdk-minigame-api-key', variable: 'ADQUANTA_MINIGAME_API_KEY')
+                        }
+
+                        withCredentials(credBindings) {
+                            withEnv([
+                                "ANDROID_CI_IMAGE=${ANDROID_CI_IMAGE}",
+                                "GRADLE_CACHE_VOL=${GRADLE_CACHE_VOL}",
+                                "FORCE_BUILD_FLAG=${forceBuild ? 'true' : 'false'}",
+                                "INCLUDE_MINIGAME_CREDS=${isProd ? 'true' : 'false'}",
+                                "SDK_VERSION=${sdkVersion}",
+                            ]) {
+                                sh '''#!/bin/bash
+                                    set -euo pipefail
+
+                                    ensure_image() {
+                                      img="$1"
+                                      if [ "$FORCE_BUILD_FLAG" != "true" ] && docker image inspect "$img" >/dev/null 2>&1; then
+                                        echo "image ready: $img"
+                                        return 0
+                                      fi
+                                      export DOCKER_CONFIG="$(mktemp -d)"
+                                      rc=1
+                                      host="${img%%/*}"
+                                      if printf '%s' "$REGISTRY_PASSWORD" | docker login "$host" --username "$REGISTRY_USER" --password-stdin >/dev/null; then
+                                        docker pull "$img" && rc=0 || rc=$?
+                                      fi
+                                      docker logout "$host" >/dev/null 2>&1 || true
+                                      rm -rf "$DOCKER_CONFIG"
+                                      unset DOCKER_CONFIG
+                                      if [ "$rc" -ne 0 ]; then
+                                        echo "ERROR: 拉取镜像失败: $img" >&2
+                                        return 1
+                                      fi
+                                    }
+
+                                    ensure_image "$ANDROID_CI_IMAGE"
+
+                                    HOST_UID="$(id -u)"
+                                    HOST_GID="$(id -g)"
+
+                                    cat > android/.ci-android-tmp/run.sh <<'CONTAINER_EOF'
+#!/bin/bash
+set -euo pipefail
+
+cleanup_inside() {
+  chown -R "${HOST_UID}:${HOST_GID}" /src/android 2>/dev/null || true
+}
+trap cleanup_inside EXIT
+
+cd /src/android
+git config --global --add safe.directory /src >/dev/null 2>&1 || true
+
+export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=1 -XX:+ExitOnOutOfMemoryError"
+
+./scripts/setup-minigame-sdk.sh
+
+./gradlew --no-daemon \
+  -Dorg.gradle.daemon=false \
+  -Dorg.gradle.workers.max=1 \
+  "-Dorg.gradle.jvmargs=-Xmx4096m -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8" \
+  :android-sdk:p3cScan \
+  :android-sdk:testDebugUnitTest \
+  :android-sdk:spotlessCheck \
+  :android-sdk:checkJavaLineLength \
+  :android-sdk:checkArchitecture \
+  :android-sdk:lintDebug \
+  :android-sdk:assembleRelease \
+  :demo-app:assembleDebug
+
+./gradlew --no-daemon \
+  -Dorg.gradle.daemon=false \
+  -Dorg.gradle.workers.max=1 \
+  "-Dorg.gradle.jvmargs=-Xmx4096m -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8" \
+  :demo-app:assembleRelease -Padquanta.demo.includeMiniGame=false
+
+apk="demo-app/build/outputs/apk/release/demo-app-release.apk"
+if [ ! -f "$apk" ]; then
+  echo "ERROR: Release APK not found: $apk" >&2
+  exit 1
+fi
+dexdump="${ANDROID_HOME}/build-tools/36.0.0/dexdump"
+if [ ! -x "$dexdump" ]; then
+  echo "ERROR: dexdump not found: $dexdump" >&2
+  exit 1
+fi
+inspect_dir="$(mktemp -d)"
+trap 'rm -rf "$inspect_dir"; cleanup_inside' EXIT
+unzip -oq "$apk" -d "$inspect_dir"
+for dex_file in "$inspect_dir"/classes*.dex; do
+  "$dexdump" "$dex_file" >> "$inspect_dir/dex.txt"
+done
+if grep -Fq "Class descriptor  : 'Lcom/unite/sdk/" "$inspect_dir/dex.txt"; then
+  echo "ERROR: Host APK unexpectedly contains MiniGame classes" >&2
+  exit 1
+fi
+
+aar="android-sdk/build/outputs/aar/android-sdk-release.aar"
+if [ ! -f "$aar" ]; then
+  echo "ERROR: Release AAR not found: $aar" >&2
+  exit 1
+fi
+if unzip -l "$aar" | grep -q 'com/unite/sdk/'; then
+  echo "ERROR: Release AAR unexpectedly bundles MiniGame classes" >&2
+  exit 1
+fi
+CONTAINER_EOF
+                                    chmod +x android/.ci-android-tmp/run.sh
+
+                                    DOCKER_ENV_ARGS=(
+                                      -e "HOST_UID=$HOST_UID"
+                                      -e "HOST_GID=$HOST_GID"
+                                    )
+                                    if [ "$INCLUDE_MINIGAME_CREDS" = "true" ]; then
+                                      DOCKER_ENV_ARGS+=(
+                                        -e ADQUANTA_MINIGAME_CLIENT_ID
+                                        -e ADQUANTA_MINIGAME_API_KEY
+                                      )
+                                    fi
+
+                                    docker run --rm --network=host \
+                                      -v "${WORKSPACE}:/src" \
+                                      -v "${GRADLE_CACHE_VOL}:/cache/gradle" \
+                                      -w /src/android \
+                                      "${DOCKER_ENV_ARGS[@]}" \
+                                      "$ANDROID_CI_IMAGE" \
+                                      bash /src/android/.ci-android-tmp/run.sh
+                                '''
+                            }
+                        }
+
+                        archiveArtifacts artifacts: 'android/android-sdk/build/outputs/aar/android-sdk-release.aar,android/demo-app/build/outputs/apk/debug/demo-app-debug.apk', allowEmptyArchive: false
+
+                        env.CD_BUILD_OK = 'true'
+                        env.CD_VERIFY_OK = 'true'
+                        cdStatus.update('构建中')
+                    } finally {
+                        sh 'rm -rf android/.ci-android-tmp'
+                    }
+                }
+            }
+        }
+
+        stage('发布审批') {
+            when {
+                expression {
+                    return env.CD_DRY_RUN != 'true' && env.CD_TRACK == 'prod' && env.CD_BUILD_OK == 'true'
+                }
+            }
+            agent none
+            steps {
+                script {
+                    cdStatus.update('待审批')
+                    node('build') {
+                        dingCard([
+                            credentialId: DINGTALK_CRED,
+                            project     : PROJECT_NAME,
+                            result      : 'wait',
+                            envName     : "${env.CD_BRANCH}→生产环境·待审批",
+                            headline    : "【Android SDK】v${env.SDK_VERSION} 验证与打包完成，待审批发布",
+                            whoLabel    : '写代码',
+                            who         : displayOr(env.GIT_AUTHOR, env.STARTER),
+                            rows        : [
+                                ['点构建', env.STARTER],
+                                ['版本', "v${env.SDK_VERSION}"],
+                                ['提交', "${env.GIT_SHA} (${env.CD_BRANCH})"],
+                                ['发布说明', prodApprovalGate.noteSummary()],
+                                ['说明', env.GIT_SUBJECT],
+                            ],
+                            tip         : '确认无误后，到 Jenkins 点「批准发布」并选择目标仓库（aliyun / both / central）。',
+                            atKeys      : [],
+                        ])
+                    }
+
+                    def extraNotice = """请选择发布目标：
+- aliyun：仅发布阿里云内部 Maven（com.adquanta.ads）
+- both：同时发布 Maven Central 与阿里云内部 Maven
+- central：仅发布 Maven Central（io.github.ad-quanta，需已配置 GPG 与 Central Token）"""
+
+                    def gateRes = prodApprovalGate.require(
+                        project     : PROJECT_NAME,
+                        target      : PROD_GATE_TARGET,
+                        branch      : env.CD_BRANCH,
+                        version     : "v${env.SDK_VERSION} (${env.GIT_SHA})",
+                        ok          : '批准发布',
+                        timeoutHours: 24,
+                        extraNotice : extraNotice,
+                        parameters  : [
+                            choice(
+                                name: 'PUBLISH_TARGET',
+                                choices: ['aliyun', 'both', 'central'],
+                                description: '生产发布目标 Maven 仓库'
+                            ),
+                        ],
+                    )
+                    def inputRes = gateRes.inputResult
+                    def target = (inputRes instanceof Map) ? displayOr(inputRes['PUBLISH_TARGET'], 'aliyun') : 'aliyun'
+                    env.CD_PROD_APPROVER = displayOr(gateRes.approver, '未知')
+                    env.ANDROID_PUBLISH_TARGET = target
+                    env.CD_PROD_TARGET = PROD_GATE_TARGET
+                    cdStatus.update('部署中')
+                }
+            }
+        }
+
+        stage('部署生产') {
+            when {
+                beforeAgent true
+                expression {
+                    return env.CD_DRY_RUN != 'true' && env.CD_TRACK == 'prod' && env.CD_BUILD_OK == 'true'
+                }
+            }
+            agent { label 'build' }
+            options { timeout(time: 45, unit: 'MINUTES') }
+            steps {
+                script {
+                    env.CD_ENV_LABEL = '生产环境'
+                    def target = env.ANDROID_PUBLISH_TARGET ?: 'aliyun'
+                    prodApprovalGate.assertApproved(
+                        deployStage: '部署生产',
+                        project    : PROJECT_NAME,
+                        target     : PROD_GATE_TARGET,
+                        branch     : env.CD_BRANCH,
+                        version    : "v${env.SDK_VERSION} (${env.GIT_SHA})",
+                    )
+
+                    def publishCentral = (target == 'central' || target == 'both')
+                    def publishAliyun = (target == 'aliyun' || target == 'both')
+
+                    goCheckout(repo: REPO_URL, credentialsId: CRED_ID, branch: env.CD_BRANCH, headSha: env.GIT_FULL, updateBuildMeta: false)
+
+                    try {
+                        sh '''#!/bin/bash
+                            set -euo pipefail
+                            rm -rf android/.ci-android-tmp
+                            mkdir -p android/.ci-android-tmp
+                            chmod 700 android/.ci-android-tmp
+                        '''
+
+                        withCredentials([
+                            usernamePassword(credentialsId: REGISTRY_CRED, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD'),
+                        ]) {
+                            withEnv([
+                                "ANDROID_CI_IMAGE=${ANDROID_CI_IMAGE}",
+                            ]) {
+                                sh '''#!/bin/bash
+                                    set -euo pipefail
+                                    if docker image inspect "$ANDROID_CI_IMAGE" >/dev/null 2>&1; then
+                                      echo "image ready: $ANDROID_CI_IMAGE"
+                                      exit 0
+                                    fi
+                                    export DOCKER_CONFIG="$(mktemp -d)"
+                                    host="${ANDROID_CI_IMAGE%%/*}"
+                                    printf '%s' "$REGISTRY_PASSWORD" | docker login "$host" --username "$REGISTRY_USER" --password-stdin >/dev/null
+                                    docker pull "$ANDROID_CI_IMAGE"
+                                    docker logout "$host" >/dev/null 2>&1 || true
+                                    rm -rf "$DOCKER_CONFIG"
+                                    unset DOCKER_CONFIG
+                                '''
+                            }
+                        }
+
+                        if (publishCentral) {
+                            def centralStatus = ''
+                            withEnv(["SDK_VERSION=${env.SDK_VERSION}"]) {
+                                centralStatus = sh(
+                                    script: '''#!/bin/bash
+                                        set -euo pipefail
+                                        url="https://repo1.maven.org/maven2/io/github/ad-quanta/ads-sdk/${SDK_VERSION}/ads-sdk-${SDK_VERSION}.pom"
+                                        code="$(curl -sS -o /dev/null -w '%{http_code}' "$url")"
+                                        if [ "$code" = "200" ]; then
+                                          echo "EXISTS"
+                                        elif [ "$code" = "404" ]; then
+                                          echo "MISSING"
+                                        else
+                                          echo "ERROR: 查询 Maven Central 失败 (HTTP ${code}): ${url}" >&2
+                                          exit 1
+                                        fi
+                                    ''',
+                                    returnStdout: true
+                                ).trim()
+                            }
+                            if (centralStatus == 'EXISTS') {
+                                echo "Version ${env.SDK_VERSION} already exists on Maven Central; skipping Central publish."
+                                env.ANDROID_CENTRAL_STATUS = 'skipped(already-exists)'
+                            } else {
+                                withCredentials([
+                                    string(credentialsId: 'mediation-sdk-minigame-client-id', variable: 'ADQUANTA_MINIGAME_CLIENT_ID'),
+                                    string(credentialsId: 'mediation-sdk-minigame-api-key', variable: 'ADQUANTA_MINIGAME_API_KEY'),
+                                    file(credentialsId: 'mediation-sdk-gpg-signing-key', variable: 'GPG_KEY_FILE'),
+                                    string(credentialsId: 'mediation-sdk-gpg-signing-password', variable: 'ORG_GRADLE_PROJECT_signingPassword'),
+                                    usernamePassword(credentialsId: 'mediation-sdk-central-portal-auth', usernameVariable: 'CENTRAL_PORTAL_USERNAME', passwordVariable: 'CENTRAL_PORTAL_PASSWORD'),
+                                ]) {
+                                    withEnv([
+                                        "ANDROID_CI_IMAGE=${ANDROID_CI_IMAGE}",
+                                        "GRADLE_CACHE_VOL=${GRADLE_CACHE_VOL}",
+                                        "SDK_VERSION=${env.SDK_VERSION}",
+                                    ]) {
+                                        sh '''#!/bin/bash
+                                            set -euo pipefail
+                                            cp "$GPG_KEY_FILE" android/.ci-android-tmp/signing.asc
+                                            chmod 600 android/.ci-android-tmp/signing.asc
+
+                                            HOST_UID="$(id -u)"
+                                            HOST_GID="$(id -g)"
+
+                                            cat > android/.ci-android-tmp/publish_central.sh <<'CONTAINER_EOF'
+#!/bin/bash
+set -euo pipefail
+
+cleanup_inside() {
+  rm -f /src/android/.ci-android-tmp/signing.asc
+  chown -R "${HOST_UID}:${HOST_GID}" /src/android 2>/dev/null || true
+}
+trap cleanup_inside EXIT
+
+cd /src/android
+git config --global --add safe.directory /src >/dev/null 2>&1 || true
+
+export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=1 -XX:+ExitOnOutOfMemoryError"
+export ORG_GRADLE_PROJECT_signingKey="$(cat /src/android/.ci-android-tmp/signing.asc)"
+
+./scripts/setup-minigame-sdk.sh
+./gradlew --no-daemon \
+  -Dorg.gradle.daemon=false \
+  -Dorg.gradle.workers.max=1 \
+  "-Dorg.gradle.jvmargs=-Xmx4096m -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8" \
+  :android-sdk:clean :android-sdk:packageCentralBundle
+
+bundle="android-sdk/build/distributions/ads-sdk-${SDK_VERSION}-central-bundle.zip"
+if [ ! -f "$bundle" ]; then
+  echo "ERROR: Central bundle not found: $bundle" >&2
+  exit 1
+fi
+listing="$(unzip -l "$bundle")"
+prefix="io/github/ad-quanta/ads-sdk/${SDK_VERSION}/"
+for artifact in \
+  "ads-sdk-${SDK_VERSION}.aar" \
+  "ads-sdk-${SDK_VERSION}.pom" \
+  "ads-sdk-${SDK_VERSION}-sources.jar" \
+  "ads-sdk-${SDK_VERSION}-javadoc.jar"
+do
+  echo "$listing" | grep -q "${prefix}${artifact}" || { echo "Missing ${artifact}" >&2; exit 1; }
+  echo "$listing" | grep -q "${prefix}${artifact}.asc" || { echo "Missing ${artifact}.asc" >&2; exit 1; }
+done
+if echo "$listing" | grep -q "com/adquanta/ads/"; then
+  echo "ERROR: Bundle contains unexpected com/adquanta/ads path" >&2
+  exit 1
+fi
+pom="$(unzip -p "$bundle" "${prefix}ads-sdk-${SDK_VERSION}.pom")"
+if printf '%s' "$pom" | grep -Eqi 'minigame|unite-sdk|com\\.adquanta\\.local|\\.local-maven'; then
+  echo "ERROR: Published POM contains forbidden dependency" >&2
+  exit 1
+fi
+unzip -p "$bundle" "${prefix}ads-sdk-${SDK_VERSION}.aar" > /tmp/ads-sdk-central-check.aar
+if unzip -l /tmp/ads-sdk-central-check.aar | grep -q 'com/unite/sdk/'; then
+  echo "ERROR: Published Central AAR unexpectedly bundles MiniGame classes" >&2
+  exit 1
+fi
+rm -f /tmp/ads-sdk-central-check.aar
+CONTAINER_EOF
+                                            chmod +x android/.ci-android-tmp/publish_central.sh
+
+                                            docker run --rm --network=host \
+                                              -v "${WORKSPACE}:/src" \
+                                              -v "${GRADLE_CACHE_VOL}:/cache/gradle" \
+                                              -w /src/android \
+                                              -e HOST_UID="$HOST_UID" \
+                                              -e HOST_GID="$HOST_GID" \
+                                              -e SDK_VERSION \
+                                              -e ADQUANTA_MINIGAME_CLIENT_ID \
+                                              -e ADQUANTA_MINIGAME_API_KEY \
+                                              -e ORG_GRADLE_PROJECT_signingPassword \
+                                              "$ANDROID_CI_IMAGE" \
+                                              bash /src/android/.ci-android-tmp/publish_central.sh
+
+                                            bundle="android/android-sdk/build/distributions/ads-sdk-${SDK_VERSION}-central-bundle.zip"
+                                            auth="$(printf '%s:%s' "$CENTRAL_PORTAL_USERNAME" "$CENTRAL_PORTAL_PASSWORD" | base64 | tr -d '\\n')"
+                                            upload_url="https://central.sonatype.com/api/v1/publisher/upload?publishingType=AUTOMATIC&name=ads-sdk-${SDK_VERSION}"
+                                            http_code="$(curl --silent --show-error --output android/.ci-android-tmp/central-upload.txt \
+                                              --write-out '%{http_code}' \
+                                              --request POST \
+                                              --header "Authorization: Bearer ${auth}" \
+                                              --form "bundle=@${bundle}" \
+                                              "$upload_url")"
+                                            body="$(cat android/.ci-android-tmp/central-upload.txt)"
+                                            echo "Central upload HTTP ${http_code}: ${body}"
+                                            if [ "$http_code" != "201" ]; then
+                                              echo "ERROR: Central Portal upload failed" >&2
+                                              exit 1
+                                            fi
+                                            deployment_id="$body"
+                                            deadline=$((SECONDS + 1200))
+                                            while [ "$SECONDS" -lt "$deadline" ]; do
+                                              status_json="$(curl --silent --show-error --request POST \
+                                                --header "Authorization: Bearer ${auth}" \
+                                                "https://central.sonatype.com/api/v1/publisher/status?id=${deployment_id}")"
+                                              echo "Central status: ${status_json}"
+                                              state="$(printf '%s' "$status_json" | sed -nE 's/.*"deploymentState"[[:space:]]*:[[:space:]]*"([^"]+)".*/\\1/p')"
+                                              case "$state" in
+                                                PUBLISHED)
+                                                  echo "Published ${SDK_VERSION} to Maven Central."
+                                                  exit 0
+                                                  ;;
+                                                FAILED)
+                                                  echo "ERROR: Central Portal deployment failed: ${status_json}" >&2
+                                                  exit 1
+                                                  ;;
+                                                *)
+                                                  sleep 15
+                                                  ;;
+                                              esac
+                                            done
+                                            echo "ERROR: Timed out waiting for Central deployment ${deployment_id}" >&2
+                                            exit 1
+                                        '''
+                                    }
+                                    archiveArtifacts artifacts: "android/android-sdk/build/distributions/ads-sdk-${env.SDK_VERSION}-central-bundle.zip", allowEmptyArchive: false
+                                    env.ANDROID_CENTRAL_STATUS = 'published'
+                                }
+                            }
+                        }
+
+                        if (publishAliyun) {
+                            withCredentials([
+                                string(credentialsId: 'mediation-sdk-minigame-client-id', variable: 'ADQUANTA_MINIGAME_CLIENT_ID'),
+                                string(credentialsId: 'mediation-sdk-minigame-api-key', variable: 'ADQUANTA_MINIGAME_API_KEY'),
+                                usernamePassword(credentialsId: 'mediation-sdk-aliyun-maven-auth', usernameVariable: 'ORG_GRADLE_PROJECT_mavenUsername', passwordVariable: 'ORG_GRADLE_PROJECT_mavenPassword'),
+                            ]) {
+                                def aliyunStatus = ''
+                                withEnv([
+                                    "INTERNAL_MAVEN_URL=${INTERNAL_MAVEN_URL}",
+                                    "SDK_VERSION=${env.SDK_VERSION}",
+                                ]) {
+                                    aliyunStatus = sh(
+                                        script: '''#!/bin/bash
+                                            set -euo pipefail
+                                            url="${INTERNAL_MAVEN_URL}/com/adquanta/ads/ads-sdk/${SDK_VERSION}/ads-sdk-${SDK_VERSION}.pom"
+                                            code="$(curl -sS -o /dev/null -w '%{http_code}' \
+                                              -u "${ORG_GRADLE_PROJECT_mavenUsername}:${ORG_GRADLE_PROJECT_mavenPassword}" \
+                                              "$url")"
+                                            if [ "$code" = "200" ]; then
+                                              echo "EXISTS"
+                                            elif [ "$code" = "404" ]; then
+                                              echo "MISSING"
+                                            else
+                                              echo "ERROR: 查询阿里云 Maven 失败 (HTTP ${code}): ${url}" >&2
+                                              exit 1
+                                            fi
+                                        ''',
+                                        returnStdout: true
+                                    ).trim()
+                                }
+
+                                if (aliyunStatus == 'EXISTS') {
+                                    echo "Version ${env.SDK_VERSION} already exists on Aliyun Maven; skipping Aliyun publish to prevent overwrite."
+                                    env.ANDROID_ALIYUN_STATUS = 'skipped(already-exists)'
+                                } else {
+                                    withEnv([
+                                        "ANDROID_CI_IMAGE=${ANDROID_CI_IMAGE}",
+                                        "GRADLE_CACHE_VOL=${GRADLE_CACHE_VOL}",
+                                    ]) {
+                                        sh '''#!/bin/bash
+                                            set -euo pipefail
+                                            HOST_UID="$(id -u)"
+                                            HOST_GID="$(id -g)"
+
+                                            cat > android/.ci-android-tmp/publish_aliyun.sh <<'CONTAINER_EOF'
+#!/bin/bash
+set -euo pipefail
+
+cleanup_inside() {
+  chown -R "${HOST_UID}:${HOST_GID}" /src/android 2>/dev/null || true
+}
+trap cleanup_inside EXIT
+
+cd /src/android
+git config --global --add safe.directory /src >/dev/null 2>&1 || true
+
+export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=1 -XX:+ExitOnOutOfMemoryError"
+
+if [ ! -f android-sdk/libs/unite-sdk-1.1.0.aar ]; then
+  ./scripts/setup-minigame-sdk.sh
+fi
+
+./gradlew --no-daemon \
+  -Dorg.gradle.daemon=false \
+  -Dorg.gradle.workers.max=1 \
+  "-Dorg.gradle.jvmargs=-Xmx4096m -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8" \
+  :android-sdk:publishReleasePublicationToInternalMavenRepository \
+  -PcentralGroupId=com.adquanta.ads
+CONTAINER_EOF
+                                            chmod +x android/.ci-android-tmp/publish_aliyun.sh
+
+                                            docker run --rm --network=host \
+                                              -v "${WORKSPACE}:/src" \
+                                              -v "${GRADLE_CACHE_VOL}:/cache/gradle" \
+                                              -w /src/android \
+                                              -e HOST_UID="$HOST_UID" \
+                                              -e HOST_GID="$HOST_GID" \
+                                              -e ADQUANTA_MINIGAME_CLIENT_ID \
+                                              -e ADQUANTA_MINIGAME_API_KEY \
+                                              -e ORG_GRADLE_PROJECT_mavenUsername \
+                                              -e ORG_GRADLE_PROJECT_mavenPassword \
+                                              "$ANDROID_CI_IMAGE" \
+                                              bash /src/android/.ci-android-tmp/publish_aliyun.sh
+                                        '''
+                                    }
+                                    env.ANDROID_ALIYUN_STATUS = 'published'
+                                }
+                            }
+                        }
+
+                        env.CD_PROD_DEPLOYED = 'true'
+                        cdStatus.update('部署中')
+                    } finally {
+                        sh 'rm -rf android/.ci-android-tmp'
+                    }
+                }
+            }
+        }
+    }
+    post {
+        success {
+            script {
+                if (currentBuild.result == 'NOT_BUILT') {
+                    return
+                }
+                if (env.CD_DRY_RUN == 'true') {
+                    currentBuild.description = "演练完成｜${env.CD_BRANCH ?: ''}｜${env.GIT_SHA ?: ''}"
+                    return
+                }
+                cdStatus.finish('success')
+                def ver = env.SDK_VERSION ? "v${env.SDK_VERSION}" : ''
+                def atWho = (env.GIT_AUTHOR && env.GIT_AUTHOR_IS_BOT != 'true') ? env.GIT_AUTHOR : env.STARTER
+                node('build') {
+                    prodApprovalGate.recordResult('SUCCESS', [
+                        project: PROJECT_NAME,
+                        target : PROD_GATE_TARGET,
+                        branch : env.CD_BRANCH ?: '',
+                        version: env.SDK_VERSION ? "v${env.SDK_VERSION} (${env.GIT_SHA})" : (env.GIT_SHA ?: ''),
+                        archive: true,
+                    ])
+                    try {
+                        if (env.CD_PROD_DEPLOYED == 'true') {
+                            dingCard([
+                                credentialId: DINGTALK_CRED,
+                                project     : PROJECT_NAME,
+                                result      : 'success',
+                                envName     : "${env.CD_BRANCH}→生产环境(${env.ANDROID_PUBLISH_TARGET})",
+                                headline    : "【Android SDK】v${env.SDK_VERSION} 生产发布成功",
+                                whoLabel    : '发布人',
+                                who         : displayOr(env.CD_PROD_APPROVER, '未知'),
+                                rows        : [
+                                    ['点构建', env.STARTER],
+                                    ['写代码', env.GIT_AUTHOR],
+                                    ['版本', ver],
+                                    ['阿里云', env.ANDROID_ALIYUN_STATUS ?: '未选'],
+                                    ['Central', env.ANDROID_CENTRAL_STATUS ?: '未选'],
+                                    ['发布说明', prodApprovalGate.noteSummary()],
+                                    ['提交', env.GIT_SHA],
+                                    ['说明', env.GIT_SUBJECT],
+                                ],
+                                tip         : '离线包及审计记录已归档至 Jenkins 本次构建记录，可直接下载。',
+                                atKeys      : atWho ? [atWho] : [],
+                            ])
+                        } else {
+                            dingCard([
+                                credentialId: DINGTALK_CRED,
+                                project     : PROJECT_NAME,
+                                result      : 'success',
+                                envName     : "${env.CD_BRANCH}→测试验证",
+                                headline    : "【Android SDK】v${env.SDK_VERSION} 测试检查与打包完成",
+                                whoLabel    : '写代码',
+                                who         : displayOr(env.GIT_AUTHOR, env.STARTER),
+                                rows        : [
+                                    ['点构建', env.STARTER],
+                                    ['版本', ver],
+                                    ['提交', env.GIT_SHA],
+                                    ['说明', env.GIT_SUBJECT],
+                                ],
+                                tip         : '测试包（AAR / Demo APK）已归档至 Jenkins 本次构建记录，可直接下载。',
+                                atKeys      : atWho ? [atWho] : [],
+                            ])
+                        }
+                    } catch (Throwable t) {
+                        echo "dingCard skipped: ${t}"
+                    }
+                }
+            }
+        }
+        failure {
+            script {
+                cdStatus.finish('failure')
+                def atWho = (env.GIT_AUTHOR && env.GIT_AUTHOR_IS_BOT != 'true') ? env.GIT_AUTHOR : env.STARTER
+                node('build') {
+                    prodApprovalGate.recordResult('FAILED', [
+                        project: PROJECT_NAME,
+                        target : PROD_GATE_TARGET,
+                        branch : env.CD_BRANCH ?: '',
+                        version: env.SDK_VERSION ? "v${env.SDK_VERSION} (${env.GIT_SHA})" : (env.GIT_SHA ?: ''),
+                        archive: true,
+                    ])
+                    try {
+                        dingCard([
+                            credentialId: DINGTALK_CRED,
+                            project     : PROJECT_NAME,
+                            result      : 'fail',
+                            envName     : "${env.CD_BRANCH ?: 'android'}·${env.CD_ENV_LABEL ?: '构建'}",
+                            headline    : "【Android SDK】${env.CD_ENV_LABEL == '生产环境' ? '生产发布失败' : '检查/打包失败'}",
+                            whoLabel    : env.CD_PROD_APPROVER ? '发布人' : '写代码',
+                            who         : env.CD_PROD_APPROVER ?: (env.GIT_AUTHOR ?: (env.STARTER ?: '未知')),
+                            rows        : [
+                                ['点构建', env.STARTER],
+                                ['版本', env.SDK_VERSION ? "v${env.SDK_VERSION}" : ''],
+                                ['发布说明', prodApprovalGate.noteSummary()],
+                                ['提交', env.GIT_SHA],
+                                ['说明', env.GIT_SUBJECT],
+                            ],
+                            atKeys      : atWho ? [atWho] : [],
+                        ])
+                    } catch (Throwable t) {
+                        echo "dingCard skipped: ${t}"
+                    }
+                }
+            }
+        }
+        aborted {
+            script {
+                cdStatus.finish('aborted')
+                node('build') {
+                    prodApprovalGate.recordResult('ABORTED', [
+                        project: PROJECT_NAME,
+                        target : PROD_GATE_TARGET,
+                        branch : env.CD_BRANCH ?: '',
+                        version: env.SDK_VERSION ? "v${env.SDK_VERSION} (${env.GIT_SHA})" : (env.GIT_SHA ?: ''),
+                        archive: true,
+                    ])
+                    try {
+                        dingCard([
+                            credentialId: DINGTALK_CRED,
+                            project     : PROJECT_NAME,
+                            result      : 'cancel',
+                            envName     : "${env.CD_BRANCH ?: 'android'}·已取消",
+                            headline    : "【Android SDK】已取消（${env.CD_BUILD_OK == 'true' ? '停在发布审批' : '停在构建阶段'}）",
+                            whoLabel    : '发起人',
+                            who         : displayOr(env.STARTER, '系统'),
+                            rows        : [
+                                ['版本', env.SDK_VERSION ? "v${env.SDK_VERSION}" : ''],
+                                ['发布说明', prodApprovalGate.noteSummary()],
+                                ['提交', env.GIT_SHA],
+                                ['说明', env.GIT_SUBJECT],
+                            ],
+                            atKeys      : [],
+                        ])
+                    } catch (Throwable t) {
+                        echo "dingCard skipped: ${t}"
+                    }
+                }
+            }
+        }
+    }
+}
+
+def displayOr(Object raw, String fallback = '') {
+    def t = raw?.toString()?.trim()
+    return (t && t != 'null') ? t : fallback
+}
+
+def firstText(Object... items) {
+    for (def item : items) {
+        def text = item?.toString()?.trim()
+        if (text && text != 'null') {
+            return text
+        }
+    }
+    return ''
+}

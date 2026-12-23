@@ -6,7 +6,7 @@
 //   部署中      审批通过
 //   发布成功 / 部分成功（备用服失败）/ 发布失败 / 审批拒绝 / 审批超时 / 人工取消    post 统一写入
 //
-// 标题：#125 测试发布 · 8ac23de、#126 正式发布 · 8ac23de
+// 标题：#125 测试发布 · 8ac23de、#126 生产发布 · 8ac23de
 // 描述固定字段：发布环境｜分支｜Commit｜发布人｜审批人｜发布说明（截断 80 字）｜结果｜构建耗时｜审批等待
 //
 // 用法：
@@ -72,7 +72,7 @@ def finish(String kind) {
 def refresh(String state) {
     def sha = (env.GIT_SHA ?: '').toString().take(7)
     def prod = env.CD_TRACK == 'prod'
-    def kindText = env.CD_BACKUP_ONLY == 'true' ? '备用服发布' : (prod ? '正式发布' : '测试发布')
+    def kindText = env.CD_BACKUP_ONLY == 'true' ? '备用服发布' : (prod ? '生产发布' : '测试发布')
     if (sha || env.CD_TRACK) {
         currentBuild.displayName = "#${env.BUILD_NUMBER} ${kindText}" + (sha ? " · ${sha}" : '')
     }

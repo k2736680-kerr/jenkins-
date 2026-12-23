@@ -1,5 +1,5 @@
 // 构建并推送 Flutter Android CI 基础镜像到火山仓（不需要 worker SSH，在 Jenkins 上直接跑）。
-// 使用线上 @master 共享库；正式（master）构建推送前须填写发布说明并经管理员审批。
+// 使用线上 @master 共享库；生产环境（master）构建推送前须填写发布说明并经管理员审批。
 @Library('jenkins-library@master') _
 
 // 参数统一由 cdParams 生成；换新脚本后的第一次运行只刷新参数页（cdParamsGuard）。
@@ -16,14 +16,14 @@ def reqBranch = (params.BRANCH && params.BRANCH != 'test') ? params.BRANCH.toStr
 def forceBuild = (params.FORCE_BUILD == true || params.FORCE_BUILD?.toString() == 'true')
 
 if (envChoice == 'prod' && reqBranch != 'master') {
-    error("正式构建镜像只能选 master 分支（当前选择: ${reqBranch}）")
+    error("生产环境构建镜像只能选 master 分支（当前选择: ${reqBranch}）")
 }
 
 node('build') {
     env.STARTER = opsAction.starterName()
     env.CD_TRACK = envChoice
     env.CD_BRANCH = reqBranch
-    env.CD_ENV_LABEL = (envChoice == 'prod') ? '正式' : '测试'
+    env.CD_ENV_LABEL = (envChoice == 'prod') ? '生产环境' : '测试环境'
     env.CD_PROD_TARGET = '火山仓 Flutter CI 基础镜像'
 
     if (envChoice == 'prod') {
@@ -49,7 +49,7 @@ node('build') {
         try {
             stage('检出 jenkins-library') {
                 goCheckout(repo: REPO_URL, credentialsId: CRED_ID, branch: reqBranch)
-                currentBuild.displayName = "#${env.BUILD_NUMBER} ${reqBranch} ${env.GIT_SHA}"
+                cdStatus.update('构建中')
             }
 
             if (params.DRY_RUN == true || params.DRY_RUN?.toString() == 'true') {
@@ -91,6 +91,7 @@ node('build') {
                 }
             }
 
+            cdStatus.finish('success')
             if (envChoice == 'prod') {
                 prodApprovalGate.recordResult('SUCCESS', [project: PROJECT_NAME, archive: true])
             }
@@ -112,6 +113,7 @@ node('build') {
                 atKeys      : atWho ? [atWho] : [],
             ])
         } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+            cdStatus.finish('aborted')
             if (envChoice == 'prod') {
                 try { prodApprovalGate.recordResult('ABORTED', [project: PROJECT_NAME, archive: true]) } catch (Throwable ignored) {}
             }
@@ -130,6 +132,7 @@ node('build') {
             } catch (Throwable ignored) {}
             throw e
         } catch (Throwable t) {
+            cdStatus.finish('failure')
             if (envChoice == 'prod') {
                 try { prodApprovalGate.recordResult('FAILURE', [project: PROJECT_NAME, archive: true]) } catch (Throwable ignored) {}
             }

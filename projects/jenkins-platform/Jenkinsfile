@@ -19,7 +19,7 @@ def reqBranch = (params.BRANCH ?: (envChoice == 'prod' ? 'main' : 'test')).toStr
 def forceBuild = (params.FORCE_BUILD == true || params.FORCE_BUILD?.toString() == 'true')
 
 if (envChoice == 'prod' && reqBranch != 'main') {
-    error("正式更新只能发布 main 分支（当前选择: ${reqBranch}）")
+    error("生产环境更新只能发布 main 分支（当前选择: ${reqBranch}）")
 }
 if (envChoice == 'test' && reqBranch == 'main') {
     error('测试构建禁止直接选 main，请选择非主分支；更新线上 155 请选生产环境')
@@ -29,7 +29,7 @@ node('build') {
     env.STARTER = opsAction.starterName()
     env.CD_TRACK = envChoice
     env.CD_BRANCH = reqBranch
-    env.CD_ENV_LABEL = (envChoice == 'prod') ? '正式' : '测试'
+    env.CD_ENV_LABEL = (envChoice == 'prod') ? '生产环境' : '测试环境'
     env.CD_PROD_TARGET = "${TARGET_USER}@${TARGET_HOST} (Jenkins 155)"
     if (envChoice == 'prod') {
         prodApprovalGate.validateReleaseNote(
@@ -65,7 +65,8 @@ node('build') {
                 sha7 = sh(script: 'git rev-parse --short=7 HEAD', returnStdout: true).trim()
                 fullSha = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
                 imageTag = "${IMAGE_REPO}:${sha7}-amd64"
-                currentBuild.displayName = "#${env.BUILD_NUMBER} ${envChoice} ${reqBranch} ${sha7}"
+                env.GIT_SHA = sha7
+                cdStatus.update('构建中')
 
                 sh '''#!/bin/bash
                     set -euo pipefail
@@ -178,9 +179,11 @@ EOF
                         }
                     }
                 }
+                cdStatus.finish('success')
                 prodApprovalGate.recordResult('SUCCESS', [project: PROJECT_NAME, archive: true])
                 cdNotify('prodDeployed', [credentialId: DINGTALK_CRED, project: PROJECT_NAME])
             } else {
+                cdStatus.finish('success')
                 echo "测试环境已完成插件编译与镜像验证：${imageTag}（未配置独立测试环境，不重启线上 155）"
                 def atWho = (env.GIT_AUTHOR && env.GIT_AUTHOR_IS_BOT != 'true') ? env.GIT_AUTHOR : env.STARTER
                 dingCard([
@@ -197,10 +200,12 @@ EOF
                 ])
             }
         } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+            try { cdStatus.finish('aborted') } catch (Throwable ignored) {}
             try { prodApprovalGate.recordResult('ABORTED', [project: PROJECT_NAME, archive: true]) } catch (Throwable ignored) {}
             try { cdNotify('aborted', [credentialId: DINGTALK_CRED, project: PROJECT_NAME]) } catch (Throwable ignored) {}
             throw e
         } catch (Throwable t) {
+            try { cdStatus.finish('failure') } catch (Throwable ignored) {}
             try { prodApprovalGate.recordResult('FAILURE', [project: PROJECT_NAME, archive: true]) } catch (Throwable ignored) {}
             try { cdNotify('failure', [credentialId: DINGTALK_CRED, project: PROJECT_NAME]) } catch (Throwable ignored) {}
             throw t

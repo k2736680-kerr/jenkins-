@@ -59,11 +59,12 @@ jenkins-/
 | spica | `biz-products/spica/spica`、`spica-go` | PHP + Go |
 | crp-server | `biz-products/crp-server` | PHP |
 | python-insight | `ai-products/python-insight` | Python |
-| activity-web | `ad-products/activity-web` | 前端静态站（R2 / TOS） |
+| activity-web | `ad-products/activity-web` | 前端静态站（测试环境 R2） |
 | martechmng-fe | `ad-products/martechmng-fe` | 前端（Vercel） |
 | jenkins-platform | `middleware/jenkins-platform` | Jenkins 插件 + Groovy + Docker |
 | bytebase / jumpserver / new-api / wedata-insight / magpie | `middleware/<名>` | 中间件（compose） |
-| seaweedfs / wedata-ci | `middleware/<名>` | 各自脚本 |
+| seaweedfs / wedata-ci / dagster | `middleware/<名>` | 各自脚本，发布、审批、演练与当前方案一致 |
+| mediation-sdk | `app-products/mediation-sdk/android`、`ios` | SDK 打包发布，见 `projects/mediation-sdk/` |
 | Flutter App | `app-products/…` | Flutter（见 `projects/flutter-ci/`） |
 
 外部同事接入 PHP 项目：`shared/docs/PHP项目接入指南.md`。

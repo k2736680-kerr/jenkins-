@@ -1,7 +1,7 @@
 @Library('jenkins-library@master') _
 
 // deneb（PHP 标准模板）：业务仓根 Dockerfile（ARG TARGETARCH）+ docker/（compose / health.txt / conf）
-// 测试 214:8184（沿用原测试端口）；正式 10.0.10.5:18010，须人工发布生产环境。
+// 测试环境 214:8184（沿用原测试端口）；生产环境 10.0.10.5:18010，须从侧栏「发布」人工发布。
 
 phpCdPipeline(
     projectName       : 'deneb',

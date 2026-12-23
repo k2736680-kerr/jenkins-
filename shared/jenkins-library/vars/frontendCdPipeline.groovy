@@ -41,11 +41,26 @@ def call(Map cfg) {
     def dingtalkCredential = (cfg.dingtalkCredential ?: 'dingtalk-webhook').toString()
     def notify = !(cfg.notify == false || cfg.notify?.toString() == 'false')
     def keepBuilds = (cfg.keepBuilds ?: 20).toString()
+    def enableProd = !(cfg.enableProd == false || cfg.enableProd?.toString() == 'false')
     env.CD_DINGTALK_CREDENTIAL = dingtalkCredential
 
+    def envChoices = enableProd ? ['test', 'prod'] : ['test']
+    def envHelp = enableProd
+        ? "test=测试环境（${testBranch} 分支）；prod=生产环境（${prodBranch} 分支，需填写发布说明并经管理员发布审批）"
+        : "test=测试环境（${testBranch} 分支）。本任务只发测试环境"
+    opsAction.record(
+        [project: project, envs: [:]],
+        [
+            repo         : repo,
+            credentialsId: credentialsId,
+            testBranch   : testBranch,
+            prodBranch   : prodBranch,
+            enableProd   : enableProd,
+        ]
+    )
+
     def refreshed = cdParamsGuard { properties([parameters([
-        choice(name: 'ENV', choices: ['test', 'prod'],
-               description: "test=测试环境（${testBranch} 分支）；prod=生产环境（${prodBranch} 分支，需填写发布说明并经管理员发布审批）"),
+        choice(name: 'ENV', choices: envChoices, description: envHelp),
         text(name: 'RELEASE_NOTE', defaultValue: '',
              description: '【生产环境必填】本次发布的功能变更、修复内容、影响范围及风险说明（不得为空或仅空白字符；测试环境无需填写）'),
         booleanParam(name: 'DRY_RUN', defaultValue: false,
@@ -74,7 +89,7 @@ def call(Map cfg) {
                         steps {
                             script {
                                 env.STARTER = opsAction.starterName()
-                                def tr = cdResolveTrack(testBranch: testBranch, prodBranch: prodBranch, enableProd: true,
+                                def tr = cdResolveTrack(testBranch: testBranch, prodBranch: prodBranch, enableProd: enableProd,
                                                         env: params['ENV'], branch: (params['ENV'] == 'prod' ? prodBranch : testBranch))
                                 if (tr.fatal) {
                                     error(tr.fatal)

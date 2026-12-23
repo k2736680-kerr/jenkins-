@@ -218,7 +218,7 @@ class MartechGithubHookFilter implements Filter {
             markStatus(sha, 'failure', "AI 审核未通过（${verdict}），test 不构建")
             return "ai-${verdict}"
         }
-        markStatus(sha, 'pending', 'AI 已通过，开始构建并自动部署测试环境')
+        markStatus(sha, 'pending', 'AI 已通过并已合并。发布请到 Jenkins 侧栏点「发布」')
         return queue('test', '', sha, false, "GitHub test PR #${pr.number} AI clean")
     }
 
@@ -260,7 +260,7 @@ class MartechGithubHookFilter implements Filter {
             if (!mergeSha) {
                 return 'ai-no-merge-sha'
             }
-            markStatus(mergeSha, 'pending', 'AI 已通过，开始构建并自动部署测试环境')
+            markStatus(mergeSha, 'pending', 'AI 已通过并已合并。发布请到 Jenkins 侧栏点「发布」')
             return queue('test', '', mergeSha, false, "GitHub test PR #${number} AI clean after merge")
         }
         if ((fresh.state ?: '') != 'open') {
