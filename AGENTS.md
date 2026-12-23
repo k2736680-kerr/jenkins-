@@ -1,6 +1,6 @@
 # Jenkins 自动化文档仓 · Agent 持久记忆
 
-> 仓库：GitHub `k2736680-kerr/jenkins-`，本机 `~/AutoTestTools/Projects/jenkins-`。
+> 仓库：GitHub `k2736680-kerr/jenkins-`，同步仓 `Ad-Quanta/jenkins-docs`。本机 `~/AutoTestTools/Projects/jenkins-`。
 > 本仓是**文档 + 线上脚本快照**，不在这里直接改线上。线上真相在 Jenkins 和 155 上。
 
 ## 接手先读
@@ -16,7 +16,7 @@
 | 东西 | 位置 |
 |---|---|
 | Jenkins | [http://10.0.30.155:39322/](http://10.0.30.155:39322/)，文件夹 `ad-products`、`ai-products`、`app-products`、`biz-products`（下有子文件夹 `sirius`、`spica`、`vega`）、`middleware` |
-| 共享库 | 155 容器内 `/var/jenkins_home/jenkins-library-mirror`，分支 `master`（当前 `c9ca689`；回退标签 `pre-platform-unify-20261222T053634Z`）。Jenkins 读这份 mirror。GitHub `Ad-Quanta/jenkins-library` 的 `master` 可能落后于 mirror，以 mirror 为准。`vars/goCdPipeline.groovy` 仍是 `cdCore` 薄入口；`martechmng-be` 的审核结果用 `JsonSlurperClassic` 解析。`clean` 继续发布；只有 P2 也继续；有 P0 或 P1 时弹出 `Approve release`，确认后继续。本仓 `shared/jenkins-library/` 是快照，`_SNAPSHOT.txt` 写了提交号。**更新共享库**：改 `jenkins-library` 仓 → 跑 `test/run.sh` → 推 GitHub → 再推 mirror：mirror 的 master 是检出状态，不能直接推，先推到旁支再在 mirror 里 `git merge --ff-only`；推前若报 `unable to create temporary object directory`，是 `.git` 属主被容器改成 uid 1000，先 `sudo chown -R hadoop:hadoop .git`，合并后改回 `1000:1000` |
+| 共享库 | 155 容器内 `/var/jenkins_home/jenkins-library-mirror`，分支 `master`（当前 `c9ca689`；回退标签 `pre-platform-unify-20261222T053634Z`）。Jenkins 读这份 mirror。GitHub `Ad-Quanta/jenkins-library` 的 `master` 由 155 每 15 分钟从 mirror 备份，以 mirror 为准。`vars/goCdPipeline.groovy` 仍是 `cdCore` 薄入口；`martechmng-be` 的审核结果用 `JsonSlurperClassic` 解析。`clean` 继续发布；只有 P2 也继续；有 P0 或 P1 时弹出 `Approve release`，确认后继续。本仓 `shared/jenkins-library/` 是快照，`_SNAPSHOT.txt` 写了提交号。**更新共享库**：改 `jenkins-library` 仓 → 跑 `test/run.sh` → 推 GitHub → 再推 mirror：mirror 的 master 是检出状态，不能直接推，先推到旁支再在 mirror 里 `git merge --ff-only`；推前若报 `unable to create temporary object directory`，是 `.git` 属主被容器改成 uid 1000，先 `sudo chown -R hadoop:hadoop .git`，合并后改回 `1000:1000` |
 | 启动脚本 | 155 `/data/stacks/jenkins/deploy/init.groovy.d/`；本仓 `shared/jenkins-init/` 是副本（`security.groovy` 含密码，不进本仓） |
 | Windows 打包 Jenkins | `10.0.10.204:8082`、`10.0.10.205:8082`（固件打包，独立实例）；钉钉登录 + 本地账号，脚本见 `shared/jenkins-init/win-*.groovy`，说明见 `shared/docs/访问凭据与登录方式.md` 2.5 |
 | 插件 martech-ops-report | 源码维护在 `Ad-Quanta/jenkins-platform`（本仓 `shared/jenkins-ops-report/` 为快照），由 `jenkins-platform` 流水线编译并更新到 155 `plugins/martech-ops-report.jpi` |

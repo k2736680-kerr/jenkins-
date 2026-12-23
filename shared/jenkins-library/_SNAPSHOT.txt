@@ -3,5 +3,5 @@
 分支：master（GitHub Ad-Quanta/jenkins-library master 同步）
 快照时间：2026-12-23
 快照提交：c9ca689 feat: expose review result in Jenkins build
-说明：Jenkins 读的是 155 mirror。GitHub Ad-Quanta/jenkins-library master 在快照时仍是 0102074。
+说明：Jenkins 读的是 155 mirror。快照时 GitHub Ad-Quanta/jenkins-library master 也是 c9ca689。
 回退标签（mirror）：pre-platform-unify-20261222T053634Z（切换前的 master 7627a9f）
