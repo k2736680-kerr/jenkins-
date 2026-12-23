@@ -83,7 +83,7 @@ if [ -d /data/stacks/wedata-ci/.git ]; then
 else
   git clone --branch main --single-branch https://github.com/Ad-Quanta/WeData-CI.git /data/stacks/wedata-ci
 fi
-# 远端 main 还没有审核修复时，检出后写回当前正在用的审核代码，避免发布把审核打回旧逻辑。
+# 检出后写回当前审核代码，避免部署目录和正在运行的审核逻辑不一致。
 cp /home/hadoop/Projects/wedata-ci-review-fix/jenkins_worker.go /data/stacks/wedata-ci/internal/app/jenkins_worker.go
 cp /home/hadoop/Projects/wedata-ci-review-fix/jenkins_review.go /data/stacks/wedata-ci/internal/app/jenkins_review.go
 cp /home/hadoop/Projects/wedata-ci-review-fix/jenkins_review_store.go /data/stacks/wedata-ci/internal/store/jenkins_review.go

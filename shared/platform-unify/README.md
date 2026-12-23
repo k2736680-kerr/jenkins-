@@ -31,7 +31,7 @@
 
 - `wedata-ci` 仍在 155 构建镜像，要改需业务仓补 `Dockerfile` / compose。任务已接上 `DRY_RUN`、发布审批和 `cdStatus`。
 - `dagster`、`seaweedfs` 仍是自写脚本，已接上 `DRY_RUN`、发布审批和 `cdStatus`。
-- `mediation-sdk` 线上任务已改成当前参数、状态和审批叫法。业务仓 `test` 分支仍是旧脚本，当前账号不能推该仓。
+- `mediation-sdk` 线上任务和业务仓 `test` 分支都已换成当前参数、状态和审批叫法。
 - Flutter 真实 iOS 打包 / 上传没有用新脚本跑过（会上传 TestFlight 并发通知），第一次真实发布时留意；Android 已跑过一次真实测试构建。
 - 审计字段 `trigger=timer|ops` 未实现：目前没有定时发布。
 - 前端 `frontendStatic` 的真实上传 / CDN 校验用文件夹级凭据，未在隔离环境里跑过。
