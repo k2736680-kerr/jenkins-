@@ -1,6 +1,6 @@
 # Next.js 基础镜像（node-build / node-runtime）
 
-> 2026-12-07。对照 Go 的 `go-build` / `go-runtime`、PHP 的 `php-runtime`。
+> 对照 Go 的 `go-build` / `go-runtime`、PHP 的 `php-runtime`。
 > 文件：`shared/node-base/`。线上共享库**不用改行为**：`deploy.buildArgs` 和 `ARG NODE_IMAGE` 已经在 `nextjsImageBuild` / `nextjsCdPipeline` 里。
 > **还没把这些镜像推进火山仓**，也还没改 `mario-moyoung/moy-requestly` 的 Dockerfile。默认继续用公共 `node:26-bookworm`，现有构建不会坏。
 
@@ -50,7 +50,7 @@ moy-requestly-deps:native-<lock12>-r1-amd64
 moy-requestly-deps:native-<lock12>-r1-arm64
 ```
 
-- `<lock12>` = `sha256sum package-lock.json` 的前 12 位。2026-12-07 `main` `820d053` 上是 `71a56383e6cc`（全长写在镜像里的 `/etc/moyoung-lockfile.sha256`，用来核对，不靠这 12 位防冲突）。
+- `<lock12>` = `sha256sum package-lock.json` 的前 12 位。例如 `71a56383e6cc`（全长写在镜像里的 `/etc/moyoung-lockfile.sha256`，用来核对，不靠这 12 位防冲突）。
 - `build-…-amd64` **只有 amd64**。`next build` / `prisma generate` 固定在构建机架构（worker 都是 amd64），和现 Dockerfile 的 `--platform=$BUILDPLATFORM` 一样。
 - `native-…` 两个架构都要。生产环境 arm64 的 `better-sqlite3` / `sharp` / `@prisma/engines` 在这张镜像里已经编好，每天的正式构建只拉，不再 qemu 里 `npm ci`。
 

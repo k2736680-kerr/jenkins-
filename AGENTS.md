@@ -21,7 +21,7 @@
 | Windows 打包 Jenkins | `10.0.10.204:8082`、`10.0.10.205:8082`（固件打包，独立实例）；钉钉登录 + 本地账号，脚本见 `shared/jenkins-init/win-*.groovy`，说明见 `shared/docs/访问凭据与登录方式.md` 2.5 |
 | 插件 martech-ops-report | 源码维护在 `Ad-Quanta/jenkins-platform`（本仓 `shared/jenkins-ops-report/` 为快照），由 `jenkins-platform` 流水线编译并更新到 155 `plugins/martech-ops-report.jpi` |
 
-任务清单（以 Jenkins 线上为准，2026-12-22 只读核对 39 个任务）：`ad-products/` 下 activity-core、activity-web、adoptrack-auth、alnair、martechmng-be、martechmng-fe、membership-core（`altair` 当前为空文件夹）；`ai-products/python-insight`；`app-products/` 下 flutter-ci、auro-talk/{android,ios}、stepfit/{android,ios}（Flutter，走 `flutterAndroidPipeline` / `flutterIosPipeline`，参数、状态、审批、审计与其他栈一致，规则 26）、mediation-sdk/{android,ios}（SCM）；`biz-products/` 下 alphecca-grpc、crp-server、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api、`sirius/` 下 sirius-grpc、sirius-proxy、`spica/` 下 spica、spica-go、`vega/` 下 vega-api、vega-server；`middleware/` 下 bytebase、dagster、jenkins-platform、jumpserver、magpie、new-api、seaweedfs、wedata-ci、wedata-insight。
+任务清单（以 Jenkins 线上为准）：`ad-products/` 下 activity-core、activity-web、adoptrack-auth、alnair、martechmng-be、martechmng-fe、membership-core（`altair` 当前为空文件夹）；`ai-products/python-insight`；`app-products/` 下 flutter-ci、auro-talk/{android,ios}、stepfit/{android,ios}（Flutter，走 `flutterAndroidPipeline` / `flutterIosPipeline`，参数、状态、审批、审计与其他栈一致，规则 26）、mediation-sdk/{android,ios}（SCM）；`biz-products/` 下 alphecca-grpc、crp-server、deneb、fusionhub、moy-requestly、phact、pollux、proxima、weather-api、`sirius/` 下 sirius-grpc、sirius-proxy、`spica/` 下 spica、spica-go、`vega/` 下 vega-api、vega-server；`middleware/` 下 bytebase、dagster、jenkins-platform、jumpserver、magpie、new-api、seaweedfs、wedata-ci、wedata-insight。
 
 按模板分类：Go / PHP / Python / Next 业务服务 = `<栈>CdPipeline`（`cdCore` 薄入口）；前端 activity-web、martechmng-fe = `frontendCdPipeline`；bytebase、jumpserver、magpie、new-api、wedata-insight = `composeStackPipeline`；jenkins-platform、seaweedfs、wedata-ci、dagster 是各自的脚本（wedata-ci 仍在 155 构建，要改需业务仓配合；dagster 未动）。所有任务共用 `jenkins-library@master`。
 
@@ -55,7 +55,7 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 - Dockerfile、compose 在业务仓，跟代码走。
 - 迁表策略：PHP 项目由共享库 `phpImageSettings.groovy` 按 `migrationMode` 控制（`laravelProjects = ['vega-server', 'pollux', 'phact', 'deneb', 'fusionhub', 'proxima', 'spica', 'crp-server']` 默认 `'laravel'` 在切容器前自动执行 `php artisan migrate --force`；其余默认 `'bytebase'`，可在 `Jenkinsfile` 传 `migrationMode` 覆盖）。Go/Python/Next 默认不迁表或走 Bytebase（有 `bytebase/` 目录时）。
 - 内网直连外网，**不装、不配任何代理**。
-- 正式机：`10.0.10.5`、`10.0.10.6`；martech 正式 Tailscale `100.105.26.78`（CD 用 `deployLabel: build`，worker 可登 8722）。`crp-server` 正式在 `ECS-01`（Tailscale `100.117.56.110`，容器栈 `crp-server-{app,worker,scheduler,redis}` 监听 `8186`，宿主机 Nginx 终止 `https://p.moyoung.com` 后反代；2026-12-21 切流，宿主机 PHP-FPM 保留作回滚）。
+- 正式机：`10.0.10.5`、`10.0.10.6`；martech 正式 Tailscale `100.105.26.78`（CD 用 `deployLabel: build`，worker 可登 8722）。`crp-server` 正式在 `ECS-01`（Tailscale `100.117.56.110`，容器栈 `crp-server-{app,worker,scheduler,redis}` 监听 `8186`，宿主机 Nginx 终止 `https://p.moyoung.com` 后反代；宿主机 PHP-FPM 保留作回滚）。
 - 配置文件：测试环境项目用户可改；生产环境仅项目管理员。
 
 ## AI 红线
