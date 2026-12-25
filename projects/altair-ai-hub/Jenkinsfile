@@ -1,0 +1,314 @@
+@Library('jenkins-library@master') _
+
+// 第一行必须保留：统一生成 ENV / BRANCH / RELEASE_NOTE / DRY_RUN 参数
+if (cdParamsGuard {
+    properties([parameters(cdParams(
+        stack      : 'go',
+        testBranch : 'dev',
+        prodBranch : 'main',
+        backup     : false,
+    ))])
+}) { return }
+
+// ── 配置区：上线前只需核对 PROD_* 这几项（10.0.10.200） ─────────
+def PROJECT       = 'altair-ai-hub'
+def REPO          = 'git@github.com:mario-moyoung/altair-ai-hub.git'
+def GIT_CRED      = 'git-mario'
+def GO_IMAGE      = 'golang:1.27.4'
+def NODE_IMAGE    = 'node:22-alpine'
+
+// 测试服 10.0.80.220（已预配好 deploy 权限和 sudoers）
+def TEST_HOST     = '10.0.80.220'
+def TEST_CRED     = 'altair-test-ssh'
+def TEST_DIR      = '/opt/apps/altair-ai-hub'
+def TEST_PORT     = '8888'
+def TEST_HEALTH   = '/healthz'
+def TEST_RESTART  = 'sudo -n /usr/bin/supervisorctl restart altair-ai-hub:*'
+def TEST_STATUS   = 'sudo -n /usr/bin/supervisorctl status altair-ai-hub:*'
+
+// 正式服 10.0.10.200（systemd 托管；先确认是否需要加上 ai-memory）
+def PROD_HOST     = '10.0.10.200'
+def PROD_CRED     = 'prod-deploy-ssh'
+def PROD_DIR      = '/opt/apps/altair-ai-hub'
+def PROD_PORT     = '18081'
+def PROD_HEALTH   = '/healthz'
+def PROD_UNITS    = 'moy.altair-ai-hub.service moy.altair-asr-transcription.service moy.altair-asr-summary.service moy.altair-style-transfer-create.service moy.altair-style-transfer-get.service moy.altair-text2image-create.service moy.altair-text2image-get.service moy.altair-image-upscale-create.service moy.altair-image-upscale-get.service moy.altair-voiceprint.service'
+def PROD_RESTART  = "sudo -n /usr/bin/systemctl restart ${PROD_UNITS}"
+def PROD_STATUS   = "sudo -n /usr/bin/systemctl is-active ${PROD_UNITS}"
+
+// 是否同步构建并发布 frontend/ -> static/admin/（不碰 uploads/cache 等运行目录）
+def SYNC_FRONTEND = true
+// ─────────────────────────────────────────────────────────────────
+
+def deployBinary = { String host, String cred, String appDir, String port, String healthPath, String restartCmd, String statusCmd, String sha7, boolean syncFrontend ->
+    withCredentials([sshUserPrivateKey(credentialsId: cred, keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+        sh """set -euo pipefail
+            TAR="altair-${sha7}.tar.gz"
+            ssh -i "\$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 "\$SSH_USER@${host}" "mkdir -p '${appDir}/.deploy'"
+            scp -i "\$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes "\$TAR" "\${TAR}.sha256" "\$SSH_USER@${host}:${appDir}/.deploy/"
+            ssh -i "\$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 "\$SSH_USER@${host}" bash -s -- "${appDir}" "${port}" "${healthPath}" "${restartCmd}" "${statusCmd}" "${sha7}" "${syncFrontend}" <<'REMOTE'
+set -euo pipefail
+APP_DIR="\$1"
+PORT="\$2"
+HEALTH_PATH="\$3"
+RESTART_CMD="\$4"
+STATUS_CMD="\$5"
+SHA7="\$6"
+SYNC_FRONTEND="\$7"
+
+DEPLOY_DIR="\${APP_DIR}/.deploy"
+TAR="\${DEPLOY_DIR}/altair-\${SHA7}.tar.gz"
+STAGE="\${DEPLOY_DIR}/stage-\${SHA7}"
+PREV_BIN="\${DEPLOY_DIR}/bin.prev-\${SHA7}"
+PREV_ADMIN="\${DEPLOY_DIR}/admin.prev-\${SHA7}"
+
+cd "\${DEPLOY_DIR}"
+sha256sum -c "altair-\${SHA7}.tar.gz.sha256"
+
+rm -rf "\${STAGE}" "\${PREV_BIN}" "\${PREV_ADMIN}"
+mkdir -p "\${STAGE}"
+tar -xzf "\${TAR}" -C "\${STAGE}"
+
+cp -a "\${APP_DIR}/bin" "\${PREV_BIN}"
+if [ "\${SYNC_FRONTEND}" = "true" ] && [ -d "\${STAGE}/static/admin" ] && [ -d "\${APP_DIR}/static/admin" ]; then
+    cp -a "\${APP_DIR}/static/admin" "\${PREV_ADMIN}"
+fi
+
+rollback() {
+    echo "DEPLOY_FAILED -> rolling back \${SHA7}"
+    for f in "\${PREV_BIN}/"*; do
+        [ -f "\$f" ] || continue
+        base=\$(basename "\$f")
+        cp -f "\$f" "\${APP_DIR}/bin/.tmp-\${base}"
+        chmod 0755 "\${APP_DIR}/bin/.tmp-\${base}"
+        mv -f "\${APP_DIR}/bin/.tmp-\${base}" "\${APP_DIR}/bin/\${base}"
+    done
+    if [ -d "\${PREV_ADMIN}" ]; then
+        rm -rf "\${APP_DIR}/static/admin/"*
+        cp -a "\${PREV_ADMIN}/." "\${APP_DIR}/static/admin/"
+    fi
+    eval "\${RESTART_CMD}" || true
+    exit 1
+}
+trap rollback ERR
+
+# 原子替换 11 个二进制（避免 Text file busy；不动 .env/sqlite/keys/logs/static 运行目录）
+for f in "\${STAGE}/bin/"*; do
+    [ -f "\$f" ] || continue
+    base=\$(basename "\$f")
+    cp -f "\$f" "\${APP_DIR}/bin/.tmp-\${base}"
+    chmod 0755 "\${APP_DIR}/bin/.tmp-\${base}"
+    mv -f "\${APP_DIR}/bin/.tmp-\${base}" "\${APP_DIR}/bin/\${base}"
+done
+
+if [ "\${SYNC_FRONTEND}" = "true" ] && [ -d "\${STAGE}/static/admin" ]; then
+    mkdir -p "\${APP_DIR}/static/admin"
+    rm -rf "\${APP_DIR}/static/admin/"*
+    cp -a "\${STAGE}/static/admin/." "\${APP_DIR}/static/admin/"
+fi
+
+eval "\${RESTART_CMD}"
+sleep 3
+eval "\${STATUS_CMD}"
+
+code=\$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:\${PORT}\${HEALTH_PATH}" || echo 000)
+echo "health \${HEALTH_PATH} -> \${code}"
+test "\${code}" = "200"
+
+trap - ERR
+rm -rf "\${STAGE}"
+# 只保留最近 5 份回滚备份和发布包
+ls -1dt "\${DEPLOY_DIR}"/bin.prev-* 2>/dev/null | tail -n +6 | xargs -r rm -rf
+ls -1dt "\${DEPLOY_DIR}"/admin.prev-* 2>/dev/null | tail -n +6 | xargs -r rm -rf
+ls -1t  "\${DEPLOY_DIR}"/altair-*.tar.gz* 2>/dev/null | tail -n +11 | xargs -r rm -f
+
+echo "DEPLOY_OK \$(hostname) \${SHA7}"
+REMOTE
+        """
+    }
+}
+
+def dryRunCheck = { String host, String cred, String appDir, String statusCmd ->
+    withCredentials([sshUserPrivateKey(credentialsId: cred, keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+        sh """set -euo pipefail
+            ssh -i "\$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 "\$SSH_USER@${host}" bash -s -- "${appDir}" "${statusCmd}" <<'REMOTE'
+set -euo pipefail
+APP_DIR="\$1"
+STATUS_CMD="\$2"
+test -d "\${APP_DIR}/bin" && test -w "\${APP_DIR}/bin"
+test -d "\${APP_DIR}/.deploy" && test -w "\${APP_DIR}/.deploy"
+eval "\${STATUS_CMD}"
+echo "DRY_RUN_OK \$(hostname)"
+REMOTE
+        """
+    }
+}
+
+pipeline {
+    agent { label 'build' }
+    options {
+        timestamps()
+        timeout(time: 40, unit: 'MINUTES')
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        preserveStashes(buildCount: 5)
+    }
+    stages {
+        stage('代码检出') {
+            steps {
+                script {
+                    def isProd = (params.ENV == 'prod')
+                    def branch = isProd ? 'main' : (params.BRANCH ?: 'dev').trim()
+                    if (!isProd && branch == 'main') {
+                        error('测试环境不能选 main 分支')
+                    }
+                    env.STARTER        = opsAction.starterName()
+                    env.CD_TRACK       = isProd ? 'prod' : 'test'
+                    env.CD_BRANCH      = branch
+                    env.CD_PROD_TARGET = "${PROJECT}@${PROD_HOST}"
+                    env.CD_DRY_RUN     = (params.DRY_RUN?.toString() == 'true') ? 'true' : 'false'
+
+                    cdStatus.update('构建中')
+                    checkout([$class: 'GitSCM',
+                        branches: [[name: "*/${branch}"]],
+                        userRemoteConfigs: [[url: REPO, credentialsId: GIT_CRED]],
+                    ])
+                    env.GIT_SHA = sh(returnStdout: true, script: 'git rev-parse --short=7 HEAD').trim()
+                    if (isProd && env.CD_DRY_RUN != 'true') {
+                        prodApprovalGate.validateReleaseNote(
+                            project: PROJECT,
+                            target : env.CD_PROD_TARGET,
+                            branch : branch,
+                            version: env.GIT_SHA,
+                        )
+                    }
+                }
+            }
+        }
+        stage('构建验证') {
+            steps {
+                script {
+                    if (env.CD_DRY_RUN == 'true') {
+                        dryRunCheck(TEST_HOST, TEST_CRED, TEST_DIR, TEST_STATUS)
+                        if (env.CD_TRACK == 'prod') {
+                            dryRunCheck(PROD_HOST, PROD_CRED, PROD_DIR, PROD_STATUS)
+                        }
+                        return
+                    }
+                    sh """set -euo pipefail
+                        rm -rf dist && mkdir -p dist/bin
+                        docker run --rm -u "\$(id -u):\$(id -g)" -v "\$PWD:/src" -w /src \\
+                            -e HOME=/tmp -e GOCACHE=/tmp/gocache -e GOMODCACHE=/tmp/gomod \\
+                            -e GOPROXY=https://goproxy.cn,direct \\
+                            -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH=amd64 \\
+                            "${GO_IMAGE}" bash -euo pipefail -c '
+                                go vet ./...
+                                go build -ldflags="-s -w" -o dist/bin/altair-ai-hub main.go
+                                go build -ldflags="-s -w" -o dist/bin/asr-transcription-consumer cmd/consume/asr_transcription/main.go
+                                go build -ldflags="-s -w" -o dist/bin/asr-summary-consumer ./cmd/consume/asr_summary
+                                go build -ldflags="-s -w" -o dist/bin/ai-memory-consumer ./cmd/consume/ai_memory
+                                go build -ldflags="-s -w" -o dist/bin/asr-voiceprint-consumer cmd/consume/asr_voiceprint/main.go
+                                go build -ldflags="-s -w" -o dist/bin/style-transfer-create-consumer cmd/consume/style_transfer_create/main.go
+                                go build -ldflags="-s -w" -o dist/bin/style-transfer-get-consumer cmd/consume/style_transfer_get/main.go
+                                go build -ldflags="-s -w" -o dist/bin/image-upscale-create-consumer cmd/consume/image_upscale_create/main.go
+                                go build -ldflags="-s -w" -o dist/bin/image-upscale-get-consumer cmd/consume/image_upscale_get/main.go
+                                go build -ldflags="-s -w" -o dist/bin/text2image-create-consumer cmd/consume/text2image_create/main.go
+                                go build -ldflags="-s -w" -o dist/bin/text2image-get-consumer cmd/consume/text2image_get/main.go
+                            '
+                    """
+                    if (SYNC_FRONTEND) {
+                        sh """set -euo pipefail
+                            docker run --rm -u "\$(id -u):\$(id -g)" -v "\$PWD:/src" -w /src/frontend \\
+                                -e HOME=/tmp -e npm_config_cache=/tmp/.npm \\
+                                "${NODE_IMAGE}" sh -eu -c '
+                                    npm ci --prefer-offline --no-audit --no-fund
+                                    npm run build:backend
+                                '
+                            mkdir -p dist/static
+                            cp -a static/admin dist/static/admin
+                        """
+                    }
+                    sh """set -euo pipefail
+                        tar -C dist -czf "altair-${env.GIT_SHA}.tar.gz" .
+                        sha256sum "altair-${env.GIT_SHA}.tar.gz" > "altair-${env.GIT_SHA}.tar.gz.sha256"
+                    """
+                    stash name: 'altair-bin', includes: "altair-${env.GIT_SHA}.tar.gz,altair-${env.GIT_SHA}.tar.gz.sha256"
+                }
+            }
+        }
+        stage('部署测试') {
+            when { expression { return env.CD_DRY_RUN != 'true' } }
+            steps {
+                script {
+                    cdStatus.update('部署中')
+                    deployBinary(
+                        TEST_HOST, TEST_CRED, TEST_DIR, TEST_PORT, TEST_HEALTH,
+                        TEST_RESTART, TEST_STATUS, env.GIT_SHA, SYNC_FRONTEND
+                    )
+                }
+            }
+        }
+        stage('发布审批') {
+            when { expression { return env.CD_DRY_RUN != 'true' && env.CD_TRACK == 'prod' } }
+            steps {
+                script {
+                    cdStatus.update('待审批')
+                    prodApprovalGate.require(
+                        project      : PROJECT,
+                        target       : env.CD_PROD_TARGET,
+                        branch       : 'main',
+                        version      : env.GIT_SHA,
+                        image        : "altair-${env.GIT_SHA}.tar.gz",
+                        ok           : '批准发布',
+                        timeoutHours : 24,
+                    )
+                }
+            }
+        }
+        stage('部署生产') {
+            when { expression { return env.CD_DRY_RUN != 'true' && env.CD_TRACK == 'prod' } }
+            steps {
+                script {
+                    prodApprovalGate.assertApproved(deployStage: '部署生产', project: PROJECT)
+                    cdStatus.update('部署中')
+                    unstash 'altair-bin'
+                    deployBinary(
+                        PROD_HOST, PROD_CRED, PROD_DIR, PROD_PORT, PROD_HEALTH,
+                        PROD_RESTART, PROD_STATUS, env.GIT_SHA, SYNC_FRONTEND
+                    )
+                    env.CD_PROD_DEPLOYED = 'true'
+                }
+            }
+        }
+    }
+    post {
+        success {
+            script {
+                if (env.CD_DRY_RUN == 'true') {
+                    currentBuild.description = "演练完成｜${env.CD_BRANCH}｜${env.GIT_SHA}"
+                } else {
+                    cdStatus.finish('success')
+                    if (env.CD_PROD_DEPLOYED == 'true') {
+                        prodApprovalGate.recordResult('SUCCESS', [project: PROJECT])
+                    }
+                }
+            }
+        }
+        failure {
+            script {
+                cdStatus.finish('failure')
+                if (env.CD_TRACK == 'prod' && env.CD_DRY_RUN != 'true') {
+                    prodApprovalGate.recordResult('FAILURE', [project: PROJECT])
+                }
+            }
+        }
+        aborted {
+            script {
+                cdStatus.finish('aborted')
+                if (env.CD_TRACK == 'prod' && env.CD_DRY_RUN != 'true') {
+                    prodApprovalGate.recordResult('ABORTED', [project: PROJECT])
+                }
+            }
+        }
+    }
+}

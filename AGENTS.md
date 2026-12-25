@@ -46,6 +46,7 @@ secrets/           git 忽略：jenkins.env、servers.env 等
 ## 方案铁律
 
 - 发布：侧栏「发布」→ 选测试环境/生产环境 → 选分支 →（**生产环境必填**「发布说明」，非空非纯空白）→ 点发布。**推代码不自动部署**。
+- **只有生产环境的服务不要改回测试环境。** `middleware/` 下 bytebase、jumpserver、magpie、new-api、wedata-insight、wedata-ci、seaweedfs、dagster 只有生产环境，没有测试部署，多数是内网部署。不要为了套用「先测试环境再发布审批」给它们补测试环境。2026-12-23 核对时，这些任务的发布页仍会列出「测试环境」：除 seaweedfs 没有 `ops-targets.json`、按默认显示外，其余任务的发布元数据仍是 `enableProd: true`。流水线本身不部署测试。页面按只有生产环境改完后，不要改回去。`jenkins-platform` 有测试轨，但测试轨只编译打包、不部署。`activity-web` 只有测试环境。
 - 测试环境：任意非主分支（无需发布说明）；生产环境：锁 `main`/`master`，先部署测试环境 → **发布审批**（全部全局 `admin` ∪ `<项目>-管理员` `ProdRelease` ∪ `PROD_RELEASERS`，不排除本人）→ 部署生产。统一由共享库 `prodApprovalGate` 控制与审计（弹窗列「可批准人」，无权限者点批准页面提示「没有权限批准发布」，脚本在 `userContent/martech-zh-global.js`）：审批绑定 sha / 目标 / 镜像 / digest（不一致 `BLOCKED_APPROVAL_MISMATCH`）；审计三路落盘（任务目录 `prod-release-audit.jsonl`、集中目录 `/var/jenkins_home/audit/prod-release/`、归档 `prod-release-audit.json`）；拦截空说明及 `Restart from Stage` 绕过。
 - 术语：测试环境 / 生产环境 / 发布审批 / 测试发布 / 生产发布 / 批准发布。参数由 `cdParams` 统一生成，项目 Jenkinsfile 不写 `properties`；高级选项 `FORCE_BUILD` / `BACKUP_ONLY` / `DRY_RUN` 只给管理员 / 项目管理员。新任务或改配置后先 `DRY_RUN` 演练。
 - 配置三层合并（共享库 `resources/cd/`）：`company.yaml` → `stacks/<栈>.yaml` → `targets.yaml` → 项目 Jenkinsfile，后者覆盖前者；项目 Jenkinsfile 只写差异。中间件的 compose 可内联在 Jenkinsfile（`composeText`），不另建仓库。

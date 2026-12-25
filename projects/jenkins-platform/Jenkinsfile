@@ -31,13 +31,6 @@ node('build') {
     env.CD_BRANCH = reqBranch
     env.CD_ENV_LABEL = (envChoice == 'prod') ? '生产环境' : '测试环境'
     env.CD_PROD_TARGET = "${TARGET_USER}@${TARGET_HOST} (Jenkins 155)"
-    if (envChoice == 'prod') {
-        prodApprovalGate.validateReleaseNote(
-            project: PROJECT_NAME,
-            target : env.CD_PROD_TARGET,
-            branch : reqBranch,
-        )
-    }
     opsAction.record(
         [
             project: PROJECT_NAME,
@@ -66,6 +59,14 @@ node('build') {
                 fullSha = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
                 imageTag = "${IMAGE_REPO}:${sha7}-amd64"
                 env.GIT_SHA = sha7
+                if (envChoice == 'prod') {
+                    prodApprovalGate.validateReleaseNote(
+                        project: PROJECT_NAME,
+                        target : env.CD_PROD_TARGET,
+                        branch : reqBranch,
+                        version: sha7,
+                    )
+                }
                 cdStatus.update('构建中')
 
                 sh '''#!/bin/bash

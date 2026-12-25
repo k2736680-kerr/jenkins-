@@ -26,14 +26,6 @@ node('build') {
     env.CD_ENV_LABEL = (envChoice == 'prod') ? '生产环境' : '测试环境'
     env.CD_PROD_TARGET = '火山仓 Flutter CI 基础镜像'
 
-    if (envChoice == 'prod') {
-        prodApprovalGate.validateReleaseNote(
-            project: PROJECT_NAME,
-            target : env.CD_PROD_TARGET,
-            branch : reqBranch,
-        )
-    }
-
     opsAction.record(
         [project: PROJECT_NAME, envs: [:]],
         [
@@ -49,6 +41,14 @@ node('build') {
         try {
             stage('检出 jenkins-library') {
                 goCheckout(repo: REPO_URL, credentialsId: CRED_ID, branch: reqBranch)
+                if (envChoice == 'prod') {
+                    prodApprovalGate.validateReleaseNote(
+                        project: PROJECT_NAME,
+                        target : env.CD_PROD_TARGET,
+                        branch : reqBranch,
+                        version: env.GIT_SHA,
+                    )
+                }
                 cdStatus.update('构建中')
             }
 

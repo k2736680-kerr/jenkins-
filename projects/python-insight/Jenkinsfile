@@ -23,7 +23,7 @@ pythonCdPipeline(
     ],
     prod              : [
         target       : 'prod-5',
-        publishPort  : '18012',
+        publishPort  : '8000',
         migrate      : false,
     ],
     backup            : [

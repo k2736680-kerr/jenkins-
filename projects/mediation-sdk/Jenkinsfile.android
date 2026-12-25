@@ -96,7 +96,7 @@ pipeline {
                             project: PROJECT_NAME,
                             target : PROD_GATE_TARGET,
                             branch : useBranch,
-                            version: "v${sdkVersion} (${env.GIT_SHA})",
+                            version: env.GIT_SHA,
                         )
                     }
 
@@ -297,7 +297,7 @@ CONTAINER_EOF
                         project     : PROJECT_NAME,
                         target      : PROD_GATE_TARGET,
                         branch      : env.CD_BRANCH,
-                        version     : "v${env.SDK_VERSION} (${env.GIT_SHA})",
+                        version     : env.GIT_SHA,
                         ok          : '批准发布',
                         timeoutHours: 24,
                         extraNotice : extraNotice,
@@ -337,7 +337,7 @@ CONTAINER_EOF
                         project    : PROJECT_NAME,
                         target     : PROD_GATE_TARGET,
                         branch     : env.CD_BRANCH,
-                        version    : "v${env.SDK_VERSION} (${env.GIT_SHA})",
+                        version    : env.GIT_SHA,
                     )
 
                     def publishCentral = (target == 'central' || target == 'both')
@@ -654,7 +654,7 @@ CONTAINER_EOF
                         project: PROJECT_NAME,
                         target : PROD_GATE_TARGET,
                         branch : env.CD_BRANCH ?: '',
-                        version: env.SDK_VERSION ? "v${env.SDK_VERSION} (${env.GIT_SHA})" : (env.GIT_SHA ?: ''),
+                        version: env.GIT_SHA ?: '',
                         archive: true,
                     ])
                     try {
@@ -714,7 +714,7 @@ CONTAINER_EOF
                         project: PROJECT_NAME,
                         target : PROD_GATE_TARGET,
                         branch : env.CD_BRANCH ?: '',
-                        version: env.SDK_VERSION ? "v${env.SDK_VERSION} (${env.GIT_SHA})" : (env.GIT_SHA ?: ''),
+                        version: env.GIT_SHA ?: '',
                         archive: true,
                     ])
                     try {
@@ -749,7 +749,7 @@ CONTAINER_EOF
                         project: PROJECT_NAME,
                         target : PROD_GATE_TARGET,
                         branch : env.CD_BRANCH ?: '',
-                        version: env.SDK_VERSION ? "v${env.SDK_VERSION} (${env.GIT_SHA})" : (env.GIT_SHA ?: ''),
+                        version: env.GIT_SHA ?: '',
                         archive: true,
                     ])
                     try {

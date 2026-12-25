@@ -94,7 +94,7 @@ pipeline {
                             project: PROJECT_NAME,
                             target : PROD_GATE_TARGET,
                             branch : useBranch,
-                            version: specVer ? "v${specVer} (${env.GIT_SHA})" : env.GIT_SHA,
+                            version: env.GIT_SHA,
                         )
                     }
 
@@ -268,7 +268,7 @@ EOF
                         project     : PROJECT_NAME,
                         target      : PROD_GATE_TARGET,
                         branch      : env.CD_BRANCH,
-                        version     : "v${env.SDK_VERSION} (${env.GIT_SHA})",
+                        version     : env.GIT_SHA,
                         ok          : '批准发布',
                         timeoutHours: 24,
                         extraNotice : extraNotice,
@@ -311,7 +311,7 @@ EOF
                         project    : PROJECT_NAME,
                         target     : PROD_GATE_TARGET,
                         branch     : env.CD_BRANCH,
-                        version    : "v${env.SDK_VERSION} (${env.GIT_SHA})",
+                        version    : env.GIT_SHA,
                     )
 
                     goCheckout(repo: REPO_URL, credentialsId: CRED_ID, branch: env.CD_BRANCH, headSha: env.GIT_FULL, updateBuildMeta: false)
@@ -417,7 +417,7 @@ ASKPASS_EOF
                         project: PROJECT_NAME,
                         target : PROD_GATE_TARGET,
                         branch : env.CD_BRANCH ?: '',
-                        version: env.SDK_VERSION ? "v${env.SDK_VERSION} (${env.GIT_SHA})" : (env.GIT_SHA ?: ''),
+                        version: env.GIT_SHA ?: '',
                         archive: true,
                     ])
                     try {
@@ -476,7 +476,7 @@ ASKPASS_EOF
                         project: PROJECT_NAME,
                         target : PROD_GATE_TARGET,
                         branch : env.CD_BRANCH ?: '',
-                        version: env.SDK_VERSION ? "v${env.SDK_VERSION} (${env.GIT_SHA})" : (env.GIT_SHA ?: ''),
+                        version: env.GIT_SHA ?: '',
                         archive: true,
                     ])
                     try {
@@ -511,7 +511,7 @@ ASKPASS_EOF
                         project: PROJECT_NAME,
                         target : PROD_GATE_TARGET,
                         branch : env.CD_BRANCH ?: '',
-                        version: env.SDK_VERSION ? "v${env.SDK_VERSION} (${env.GIT_SHA})" : (env.GIT_SHA ?: ''),
+                        version: env.GIT_SHA ?: '',
                         archive: true,
                     ])
                     try {
