@@ -99,9 +99,6 @@ def call(Map cfg) {
                         env.CD_PROD_TARGET = target
                         env.CD_BRANCH = (source?.branch ?: 'official-image').toString()
                         env.CD_STATUS_KIND = project
-                        if (params['DRY_RUN']?.toString() != 'true') {
-                            prodApprovalGate.validateReleaseNote(project: project, target: target, branch: env.CD_BRANCH)
-                        }
                         if (source) {
                             checkout([$class: 'GitSCM',
                                       branches: [[name: "*/${source.branch ?: 'main'}"]],
@@ -115,6 +112,15 @@ def call(Map cfg) {
                         } else {
                             env.GIT_FULL = ''
                             env.GIT_SHA = ''
+                        }
+                        if (params['DRY_RUN']?.toString() != 'true') {
+                            def requestVersion = (env.GIT_SHA ?: images.collect { it.image ?: '' }.findAll { it }.join(' ')).toString().trim()
+                            prodApprovalGate.validateReleaseNote(
+                                project: project,
+                                target : target,
+                                branch : env.CD_BRANCH,
+                                version: requestVersion ?: 'official-image',
+                            )
                         }
                         cdStatus.update('构建中')
                         // 镜像名先定下来：{sha}-amd64
@@ -183,7 +189,7 @@ fi
                 steps {
                     script {
                         cdStatus.update('待审批')
-                        def version = (env.GIT_FULL ?: images.collect { it.image ?: '' }.join(' ')).toString().trim()
+                        def version = (env.GIT_SHA ?: images.collect { it.image ?: '' }.findAll { it }.join(' ')).toString().trim()
                         prodApprovalGate.require(
                             project     : project,
                             target      : target,
@@ -213,6 +219,16 @@ fi
                         composeDeploy(cfg + [composeFile: composeFile, stackDir: stackDir, images: images,
                                              registryCredential: registryCredential, registryHost: registryHost])
                         env.CD_PROD_DEPLOYED = 'true'
+                        if (env.CD_DRY_RUN != 'true') {
+                            cdGitTag(
+                                repo              : source?.repo ?: '',
+                                credentialsId     : source?.credentialsId ?: 'github-token',
+                                label             : agentLabel,
+                                project           : project,
+                                dingtalkCredential: (cfg.dingtalkCredential ?: 'dingtalk-webhook').toString(),
+                                reuseCurrentNode  : true,
+                            )
+                        }
                     }
                 }
             }
@@ -225,6 +241,14 @@ fi
                     } else if (env.CD_PROD_DEPLOYED == 'true') {
                         cdStatus.finish('success')
                         prodApprovalGate.recordResult('SUCCESS', [project: project, target: target, image: images.collect { env["IMG_${it.var}"] }.join(', ')])
+                    }
+                }
+            }
+            unstable {
+                script {
+                    if (env.CD_DRY_RUN != 'true' && env.CD_PROD_DEPLOYED == 'true' && env.CD_RESULT_RECORDED != 'true') {
+                        cdStatus.finish('unstable')
+                        prodApprovalGate.recordResult('UNSTABLE', [project: project, target: target, image: images.collect { env["IMG_${it.var}"] }.join(', ')])
                     }
                 }
             }

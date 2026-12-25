@@ -39,8 +39,16 @@ def label(String kind) {
                 return '仅备用服：失败，待补发'
             }
             def backupTarget = (env.CD_BACKUP_TARGET ?: '').toString()
-            if (backupTarget && env.CD_BACKUP_DEPLOYED != 'true') {
+            def backupFailed = backupTarget && env.CD_BACKUP_DEPLOYED != 'true'
+            def tagFailed = env.CD_GIT_TAG_FAILED == 'true'
+            if (backupFailed && tagFailed) {
+                return '部分成功（备用服失败、git tag 失败）'
+            }
+            if (backupFailed) {
                 return '部分成功（备用服失败）'
+            }
+            if (tagFailed) {
+                return '生产已发布，git tag 失败'
             }
             return '部分成功'
         case 'failure':

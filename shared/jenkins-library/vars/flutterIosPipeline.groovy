@@ -106,19 +106,20 @@ def call(Map cfg = [:]) {
                         env.CD_TRACK = resolvedTrack.track
                         env.CD_BRANCH = useBranch
                         env.CD_ENV_LABEL = (resolvedTrack.track == 'prod') ? '正式分支' : '测试'
-                        if (enableProd && resolvedTrack.track == 'prod') {
-                            env.CD_PROD_TARGET = 'TestFlight'
-                            prodApprovalGate.validateReleaseNote(
-                                project: "${projectName}-ios",
-                                target : 'TestFlight',
-                                branch : useBranch,
-                            )
-                        }
+                        env.CD_PROD_TARGET = 'TestFlight'
 
                         env.CD_DRY_RUN = (params['DRY_RUN'] == true || params['DRY_RUN']?.toString() == 'true') ? 'true' : 'false'
                         if (env.CD_DRY_RUN == 'true') {
                             echo 'DRY_RUN：只检出并检查配置和凭据，不合并 PR、不构建、不上传、不审批'
                             goCheckout(repo: repo, credentialsId: credentialsId, branch: useBranch)
+                            if (enableProd && resolvedTrack.track == 'prod') {
+                                prodApprovalGate.validateReleaseNote(
+                                    project: "${projectName}-ios",
+                                    target : 'TestFlight',
+                                    branch : useBranch,
+                                    version: env.GIT_SHA,
+                                )
+                            }
                             cdStatus.update('构建中')
                             if (!fileExists('pubspec.yaml')) {
                                 error('DRY_RUN 发现问题：业务仓根目录缺少 pubspec.yaml')
@@ -163,6 +164,14 @@ def call(Map cfg = [:]) {
                         }
 
                         goCheckout(repo: repo, credentialsId: credentialsId, branch: useBranch, headSha: checkoutHeadSha)
+                        if (enableProd && resolvedTrack.track == 'prod') {
+                            prodApprovalGate.validateReleaseNote(
+                                project: "${projectName}-ios",
+                                target : 'TestFlight',
+                                branch : env.CD_BRANCH ?: useBranch,
+                                version: env.GIT_SHA,
+                            )
+                        }
                         cdStatus.update('构建中')
 
                         try {
@@ -503,10 +512,10 @@ EOF
                             project     : "${projectName}-ios",
                             target      : 'TestFlight',
                             branch      : env.CD_BRANCH,
-                            version     : "v${env.FLUTTER_VERSION_NAME} (${env.FLUTTER_VERSION_CODE}) / ${env.GIT_SHA}",
+                            version     : env.GIT_SHA,
                             ok          : '批准发布',
                             timeoutHours: approvalHours,
-                            extraNotice : "作者：${displayOr(env.GIT_AUTHOR, '未知')}\n提交说明：${env.GIT_SUBJECT}",
+                            extraNotice : "应用版本：v${env.FLUTTER_VERSION_NAME} (${env.FLUTTER_VERSION_CODE})\n作者：${displayOr(env.GIT_AUTHOR, '未知')}\n提交说明：${env.GIT_SUBJECT}",
                             parameters  : [
                                 text(
                                     name: 'CHANGELOG',
@@ -584,6 +593,13 @@ EOF
                             }
 
                             env.CD_PROD_DEPLOYED = 'true'
+                            cdGitTag(
+                                repo              : repo,
+                                credentialsId     : credentialsId,
+                                label             : notifyLabel,
+                                project           : "${projectName}-ios",
+                                dingtalkCredential: dingtalkCredential,
+                            )
                         } finally {
                             sh 'rm -rf .ci-ios-tmp'
                         }
@@ -647,6 +663,16 @@ EOF
                                 ],
                                 atKeys      : atWho ? [atWho] : [],
                             ])
+                        }
+                    }
+                }
+            }
+            unstable {
+                script {
+                    if (env.CD_DRY_RUN != 'true' && env.CD_PROD_DEPLOYED == 'true' && env.CD_RESULT_RECORDED != 'true') {
+                        cdStatus.finish('unstable')
+                        node("${notifyLabel}") {
+                            prodApprovalGate.recordResult('UNSTABLE', [project: "${projectName}-ios", archive: true])
                         }
                     }
                 }

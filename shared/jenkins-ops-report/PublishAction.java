@@ -120,21 +120,33 @@ public class PublishAction implements Action {
         out.put("testBranch", "test");
         out.put("prodBranch", "main");
         out.put("enableProd", "true");
+        out.put("enableTest", "true");
         File f = new File(job.getRootDir(), "ops-targets.json");
         if (!f.isFile()) {
             return out;
         }
         try {
             JSONObject root = JSONObject.fromObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            JSONObject envs = root.optJSONObject("envs");
+            JSONObject testEnv = (envs != null && !envs.isNullObject()) ? envs.optJSONObject("test") : null;
+            JSONObject prodEnv = (envs != null && !envs.isNullObject()) ? envs.optJSONObject("prod") : null;
+            boolean hasTestEnv = testEnv != null && !testEnv.isNullObject();
+            boolean hasProdEnv = prodEnv != null && !prodEnv.isNullObject();
             JSONObject p = root.optJSONObject("publish");
-            if (p == null || p.isNullObject()) {
-                return out;
+            if (p != null && !p.isNullObject()) {
+                out.put("repo", p.optString("repo", ""));
+                out.put("credentialsId", p.optString("credentialsId", ""));
+                out.put("testBranch", p.optString("testBranch", "test"));
+                out.put("prodBranch", p.optString("prodBranch", "main"));
+                out.put("enableProd", Boolean.toString(p.optBoolean("enableProd", true)));
+                if (p.has("enableTest")) {
+                    out.put("enableTest", Boolean.toString(p.optBoolean("enableTest", true)));
+                } else if (hasProdEnv && !hasTestEnv) {
+                    out.put("enableTest", "false");
+                }
+            } else if (hasProdEnv && !hasTestEnv) {
+                out.put("enableTest", "false");
             }
-            out.put("repo", p.optString("repo", ""));
-            out.put("credentialsId", p.optString("credentialsId", ""));
-            out.put("testBranch", p.optString("testBranch", "test"));
-            out.put("prodBranch", p.optString("prodBranch", "main"));
-            out.put("enableProd", Boolean.toString(p.optBoolean("enableProd", true)));
         } catch (Exception ignored) {
         }
         return out;
@@ -142,6 +154,10 @@ public class PublishAction implements Action {
 
     public boolean isEnableProd() {
         return !"false".equalsIgnoreCase(getPublishMeta().get("enableProd"));
+    }
+
+    public boolean isEnableTest() {
+        return !"false".equalsIgnoreCase(getPublishMeta().get("enableTest"));
     }
 
     public String getProdBranch() {
@@ -173,9 +189,9 @@ public class PublishAction implements Action {
     @GET
     public HttpResponse doBranches(@QueryParameter("env") String env) {
         job.checkPermission(Item.BUILD);
-        String e = env == null ? "test" : env.trim();
+        String e = env == null ? (isEnableTest() ? "test" : "prod") : env.trim();
         List<String> branches;
-        if ("prod".equals(e)) {
+        if ("prod".equals(e) || !isEnableTest()) {
             branches = Collections.singletonList(getProdBranch());
         } else {
             branches = getTestBranches();
@@ -201,8 +217,14 @@ public class PublishAction implements Action {
                       @QueryParameter("dryRun") String dryRun) throws Exception {
         job.checkPermission(Item.BUILD);
         String e = env == null ? "" : env.trim();
+        if (e.isEmpty() && !isEnableTest() && isEnableProd()) {
+            e = "prod";
+        }
         if (!"test".equals(e) && !"prod".equals(e)) {
-            throw new IllegalArgumentException("请选择测试环境或生产环境");
+            throw new IllegalArgumentException(isEnableTest() ? "请选择测试环境或生产环境" : "此项目仅支持生产环境");
+        }
+        if ("test".equals(e) && !isEnableTest()) {
+            throw new IllegalArgumentException("此项目仅配置生产环境，不能选择测试环境");
         }
         String normalizedNote = "";
         if ("prod".equals(e)) {

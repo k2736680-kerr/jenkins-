@@ -109,19 +109,20 @@ def call(Map cfg = [:]) {
                         env.CD_TRACK = resolvedTrack.track
                         env.CD_BRANCH = useBranch
                         env.CD_ENV_LABEL = (resolvedTrack.track == 'prod') ? '正式分支' : '测试'
-                        if (enableProd && resolvedTrack.track == 'prod') {
-                            env.CD_PROD_TARGET = 'Google Play 生产轨'
-                            prodApprovalGate.validateReleaseNote(
-                                project: "${projectName}-android",
-                                target : 'Google Play 生产轨',
-                                branch : useBranch,
-                            )
-                        }
+                        env.CD_PROD_TARGET = 'Google Play 生产轨'
 
                         env.CD_DRY_RUN = (params['DRY_RUN'] == true || params['DRY_RUN']?.toString() == 'true') ? 'true' : 'false'
                         if (env.CD_DRY_RUN == 'true') {
                             echo 'DRY_RUN：只检出并检查配置和凭据，不合并 PR、不构建、不上传、不审批'
                             goCheckout(repo: repo, credentialsId: credentialsId, branch: useBranch)
+                            if (enableProd && resolvedTrack.track == 'prod') {
+                                prodApprovalGate.validateReleaseNote(
+                                    project: "${projectName}-android",
+                                    target : 'Google Play 生产轨',
+                                    branch : useBranch,
+                                    version: env.GIT_SHA,
+                                )
+                            }
                             cdStatus.update('构建中')
                             if (!fileExists('pubspec.yaml')) {
                                 error('DRY_RUN 发现问题：业务仓根目录缺少 pubspec.yaml')
@@ -167,6 +168,14 @@ def call(Map cfg = [:]) {
                         }
 
                         goCheckout(repo: repo, credentialsId: credentialsId, branch: useBranch, headSha: checkoutHeadSha)
+                        if (enableProd && resolvedTrack.track == 'prod') {
+                            prodApprovalGate.validateReleaseNote(
+                                project: "${projectName}-android",
+                                target : 'Google Play 生产轨',
+                                branch : env.CD_BRANCH ?: useBranch,
+                                version: env.GIT_SHA,
+                            )
+                        }
                         cdStatus.update('构建中')
 
                         try {
@@ -455,10 +464,10 @@ CONTAINER_EOF
                             project     : "${projectName}-android",
                             target      : 'Google Play 生产轨',
                             branch      : env.CD_BRANCH,
-                            version     : "v${env.FLUTTER_VERSION_NAME} (${env.FLUTTER_VERSION_CODE}) / ${env.GIT_SHA}",
+                            version     : env.GIT_SHA,
                             ok          : '批准发布',
                             timeoutHours: approvalHours,
-                            extraNotice : "作者：${displayOr(env.GIT_AUTHOR, '未知')}\n提交说明：${env.GIT_SUBJECT}",
+                            extraNotice : "应用版本：v${env.FLUTTER_VERSION_NAME} (${env.FLUTTER_VERSION_CODE})\n作者：${displayOr(env.GIT_AUTHOR, '未知')}\n提交说明：${env.GIT_SUBJECT}",
                             parameters  : [
                                 choice(
                                     name: 'ROLLOUT',
@@ -542,6 +551,14 @@ CONTAINER_EOF
                             }
 
                             env.CD_PROD_DEPLOYED = 'true'
+                            cdGitTag(
+                                repo              : repo,
+                                credentialsId     : credentialsId,
+                                label             : agentLabel,
+                                project           : "${projectName}-android",
+                                dingtalkCredential: dingtalkCredential,
+                                reuseCurrentNode  : true,
+                            )
                         } finally {
                             sh 'rm -rf .ci-flutter-tmp'
                         }
@@ -605,6 +622,16 @@ CONTAINER_EOF
                                 ],
                                 atKeys      : atWho ? [atWho] : [],
                             ])
+                        }
+                    }
+                }
+            }
+            unstable {
+                script {
+                    if (env.CD_DRY_RUN != 'true' && env.CD_PROD_DEPLOYED == 'true' && env.CD_RESULT_RECORDED != 'true') {
+                        cdStatus.finish('unstable')
+                        node("${agentLabel}") {
+                            prodApprovalGate.recordResult('UNSTABLE', [project: "${projectName}-android", archive: true])
                         }
                     }
                 }

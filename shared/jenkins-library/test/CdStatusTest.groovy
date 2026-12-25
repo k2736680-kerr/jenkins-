@@ -23,6 +23,12 @@ check('发布成功') { assert run([:], 'success').text == '发布成功' }
 check('备用服失败 → 部分成功') {
     assert run([CD_BACKUP_TARGET: 'mini', CD_PROD_TARGET: '5'], 'unstable').text == '部分成功（备用服失败）'
 }
+check('git tag 失败 → 生产已发布，git tag 失败') {
+    assert run([CD_TRACK: 'prod', CD_GIT_TAG_FAILED: 'true'], 'unstable').text == '生产已发布，git tag 失败'
+}
+check('备用服失败 + git tag 失败') {
+    assert run([CD_BACKUP_TARGET: 'mini', CD_PROD_TARGET: '5', CD_GIT_TAG_FAILED: 'true'], 'unstable').text == '部分成功（备用服失败、git tag 失败）'
+}
 check('只发备用服失败：不出现主服已发布，标题为备用服发布') {
     def r = run([CD_BACKUP_ONLY: 'true', CD_BACKUP_TARGET: 'mini', CD_TRACK: 'prod', GIT_SHA: 'abc1234'], 'unstable')
     assert r.text == '仅备用服：失败，待补发' && !r.desc.contains('主服') && r.name.contains('备用服发布')

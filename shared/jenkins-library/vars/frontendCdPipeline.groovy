@@ -1,6 +1,6 @@
 // 前端静态站 CD 骨架（单任务）。发布流程和后端一致：
-//   测试发布：获取发布版本 → 构建验证 → 部署测试 → 结果校验
-//   生产发布：获取发布版本 → 构建验证 → 发布审批 → 部署生产 → 结果校验
+//   测试发布：获取发布版本 → AI 评审 → 构建验证 → 部署
+//   生产发布：获取发布版本 → AI 评审 → 构建验证 → 发布审批 → 部署
 //
 // 前端没有独立的测试机部署步骤：测试环境 / 生产环境各用一份部署目标（对象存储 / Vercel），
 // 生产环境在「构建验证」之后、「部署」之前走发布审批。
@@ -100,9 +100,6 @@ def call(Map cfg) {
                                 env.CD_PROD_TARGET = prodTarget
                                 c.track = tr.track
                                 def dryRun = params['DRY_RUN']?.toString() == 'true'
-                                if (tr.track == 'prod' && !dryRun) {
-                                    prodApprovalGate.validateReleaseNote(project: project, target: prodTarget, branch: env.CD_BRANCH)
-                                }
                                 dir('release') {
                                     deleteDir()
                                     fetchSource(c, provider, repo, credentialsId)
@@ -112,10 +109,34 @@ def call(Map cfg) {
                                     env.GIT_SUBJECT = sh(returnStdout: true, script: 'git show -s --format=%s "$SOURCE_SHA"').trim()
                                     env.GIT_AUTHOR = sh(returnStdout: true, script: 'git show -s --format=%an "$SOURCE_SHA"').trim()
                                 }
+                                if (tr.track == 'prod' && !dryRun) {
+                                    prodApprovalGate.validateReleaseNote(
+                                        project: project,
+                                        target : prodTarget,
+                                        branch : env.CD_BRANCH,
+                                        version: env.GIT_SHA,
+                                    )
+                                }
                                 cdStatus.update('构建中')
                                 if (dryRun) {
                                     env.CD_DRY_RUN = 'true'
                                     echo "DRY_RUN：已检出 ${env.CD_BRANCH}@${env.GIT_SHA}，不构建、不部署、不审批"
+                                }
+                            }
+                        }
+                    }
+                    stage('AI 评审') {
+                        when { expression { return env.CD_DRY_RUN != 'true' } }
+                        steps {
+                            script {
+                                dir('release') {
+                                    wedataCiReviewGate(
+                                        repositoryUrl: repo,
+                                        commit: env.GIT_FULL,
+                                        baseCommit: sh(script: 'git rev-parse HEAD^', returnStdout: true).trim(),
+                                        environment: env.CD_TRACK,
+                                        gitCredentialId: credentialsId,
+                                    )
                                 }
                             }
                         }
@@ -161,7 +182,7 @@ def call(Map cfg) {
                 }
             }
 
-            stage('发布') {
+            stage('部署') {
                 when {
                     beforeAgent true
                     beforeOptions true
@@ -169,43 +190,39 @@ def call(Map cfg) {
                 }
                 agent { label "${agentLabel}" }
                 options { timeout(time: 30, unit: 'MINUTES') }
-                stages {
-                    stage('部署') {
-                        steps {
-                            script {
-                                if (env.CD_TRACK == 'prod') {
-                                    prodApprovalGate.assertApproved(project: project, sha: env.GIT_SHA, target: prodTarget,
-                                                                    deployStage: ['部署', '结果校验'])
-                                } else {
-                                    cdStatus.update('部署中')
-                                }
-                                dir('release') {
-                                    deleteDir()
-                                    fetchSource(c, provider, repo, credentialsId)
-                                    unstash "frontend-${env.BUILD_NUMBER}"
-                                    provider.deploy.call(c)
-                                }
-                                env.CD_DEPLOYED = 'true'
-                                if (env.CD_TRACK == 'prod') {
-                                    env.CD_PROD_DEPLOYED = 'true'
-                                }
+                steps {
+                    script {
+                        if (env.CD_TRACK == 'prod') {
+                            prodApprovalGate.assertApproved(project: project, sha: env.GIT_SHA, target: prodTarget,
+                                                            deployStage: ['部署', '结果校验'])
+                        } else {
+                            cdStatus.update('部署中')
+                        }
+                        dir('release') {
+                            deleteDir()
+                            fetchSource(c, provider, repo, credentialsId)
+                            unstash "frontend-${env.BUILD_NUMBER}"
+                            provider.deploy.call(c)
+                        }
+                        env.CD_DEPLOYED = 'true'
+                        if (env.CD_TRACK == 'prod') {
+                            env.CD_PROD_DEPLOYED = 'true'
+                        }
+                        dir('release') {
+                            if (provider.check) {
+                                provider.check.call(c)
                             }
                         }
-                    }
-                    stage('结果校验') {
-                        steps {
-                            script {
-                                if (env.CD_TRACK == 'prod') {
-                                    prodApprovalGate.assertApproved(project: project, sha: env.GIT_SHA, target: prodTarget,
-                                                                    deployStage: ['部署', '结果校验'])
-                                }
-                                dir('release') {
-                                    if (provider.check) {
-                                        provider.check.call(c)
-                                    }
-                                }
-                                echo "VERIFY OK track=${env.CD_TRACK} sha=${env.GIT_SHA}"
-                            }
+                        echo "VERIFY OK track=${env.CD_TRACK} sha=${env.GIT_SHA}"
+                        if (env.CD_TRACK == 'prod' && env.CD_PROD_DEPLOYED == 'true' && env.CD_DRY_RUN != 'true') {
+                            cdGitTag(
+                                repo              : repo,
+                                credentialsId     : credentialsId,
+                                label             : agentLabel,
+                                project           : project,
+                                dingtalkCredential: dingtalkCredential,
+                                reuseCurrentNode  : true,
+                            )
                         }
                     }
                 }
@@ -221,6 +238,21 @@ def call(Map cfg) {
                         node(agentLabel) {
                             if (env.CD_TRACK == 'prod') {
                                 prodApprovalGate.recordResult('SUCCESS', [project: project, archive: true])
+                            }
+                            if (notify) {
+                                cdNotify(env.CD_TRACK == 'prod' ? 'prodDeployed' : 'testAuto', [credentialId: dingtalkCredential, project: project])
+                            }
+                        }
+                    }
+                }
+            }
+            unstable {
+                script {
+                    if (env.CD_DRY_RUN != 'true' && env.CD_DEPLOYED == 'true' && env.CD_RESULT_RECORDED != 'true') {
+                        cdStatus.finish('unstable')
+                        node(agentLabel) {
+                            if (env.CD_TRACK == 'prod') {
+                                prodApprovalGate.recordResult('UNSTABLE', [project: project, archive: true])
                             }
                             if (notify) {
                                 cdNotify(env.CD_TRACK == 'prod' ? 'prodDeployed' : 'testAuto', [credentialId: dingtalkCredential, project: project])

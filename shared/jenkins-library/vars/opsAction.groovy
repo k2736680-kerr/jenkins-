@@ -91,6 +91,18 @@ def record(Map img, Map cfg = [:]) {
         def job = currentBuild.rawBuild.parent
         def enableProd = !cfg.containsKey('enableProd') || cfg.enableProd == true || cfg.enableProd?.toString() == 'true'
         def file = (cfg.ops instanceof Map && cfg.ops.configFile) ? cfg.ops.configFile.toString() : '.env'
+        def configFiles = []
+        if (cfg.ops instanceof Map && cfg.ops.configFiles instanceof List) {
+            cfg.ops.configFiles.each { f ->
+                def v = (f ?: '').toString().trim()
+                if (v && !configFiles.contains(v)) {
+                    configFiles << v
+                }
+            }
+        }
+        if (configFiles.isEmpty()) {
+            configFiles << file
+        }
         def envs = [:]
         ['test', 'prod'].each { n ->
             def e = img.envs[n]
@@ -115,8 +127,11 @@ def record(Map img, Map cfg = [:]) {
             prodBranch   : prodBranch,
             enableProd   : enableProd,
         ]
+        if (cfg.containsKey('enableTest')) {
+            publish.enableTest = (cfg.enableTest == true || cfg.enableTest?.toString() == 'true')
+        }
         def text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(
-            [project: img.project.toString(), configFile: file, appLogDir: appLogDir, envs: envs, publish: publish]))
+            [project: img.project.toString(), configFile: file, configFiles: configFiles, appLogDir: appLogDir, envs: envs, publish: publish]))
         def f = new File(job.rootDir, 'ops-targets.json')
         if (!f.exists() || f.text != text) {
             f.text = text

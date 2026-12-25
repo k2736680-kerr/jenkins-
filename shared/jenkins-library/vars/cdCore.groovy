@@ -3,9 +3,9 @@
 //   cdCore('php', cfg, hooks)
 //
 // 用户可见阶段：
-//   测试环境：代码检出 → 构建验证 → 部署测试 → 结果校验
-//   生产环境：代码检出 → 构建验证 → 部署测试 → 发布审批 → 部署生产 → 结果校验
-//   （代码检出、构建验证在同一个「构建」父阶段里，共用 worker 的工作区；备用服在「部署生产」里）
+//   测试环境：检出与校验 → AI 评审 → 构建镜像 → 部署测试
+//   生产环境：检出与校验 → AI 评审 → 构建镜像 → 部署测试 → 发布审批 → 部署生产
+//   （检出与校验、AI 评审、构建镜像在同一个「构建」父阶段里共用 worker 工作区；备用服与结果校验/打 tag 在「部署生产」里）
 // 内部步骤（日志里有标记，不单独成阶段）：获取发布版本、镜像复用判断、迁表 / Bytebase、通知、备用服。
 //
 // 配置：入口先过 cdConfig（company → stack → targets → 项目），所以项目 Jenkinsfile 只写差异。
@@ -50,6 +50,8 @@ def call(String stack, Map cfg0, Map hooks) {
     def keepBuilds = (cfg.keepBuilds ?: 20).toString()
     def stashName = "${stack}-cd-assets-${env.BUILD_NUMBER}"
     def c = [cfg: cfg, img: img, resolved: resolved, projectName: projectName, stashName: stashName, stack: stack]
+    def imgPlan = null
+    def needBuildOrDeploy = false
 
     // 固定动作（查看日志 / 健康检查 / 重启）：不进发布流程
     opsAction.record(img, cfg)
@@ -59,7 +61,7 @@ def call(String stack, Map cfg0, Map hooks) {
     }
 
     // 参数由流水线统一生成；换新脚本后的第一次运行只刷新参数页（cdParamsGuard，NOT_BUILT），之后再跑 DRY_RUN / 发布
-    def defineParams = { properties([parameters(cdParams(stack: stack, testBranch: testBranch, prodBranch: prodBranch, backup: img.envs.backup != null))]) }
+    def defineParams = { properties([parameters(cdParams(stack: stack, testBranch: testBranch, prodBranch: prodBranch, enableProd: enableProd && img.envs.prod != null, hasTest: img.envs.test != null, backup: img.envs.backup != null))]) }
     if (cdParamsGuard(defineParams)) {
         return
     }
@@ -78,7 +80,7 @@ def call(String stack, Map cfg0, Map hooks) {
                 agent { label "${agentLabel}" }
                 options { timeout(time: timeoutMin, unit: 'MINUTES') }
                 stages {
-                    stage('代码检出') {
+                    stage('检出与校验') {
                         steps {
                             script {
                                 // 获取发布版本：ENV / BRANCH 校验（非法 ENV 在这里直接报中文错误，不会检出）
@@ -102,17 +104,6 @@ def call(String stack, Map cfg0, Map hooks) {
                                 def backupOnly = params['BACKUP_ONLY']?.toString() == 'true'
                                 def buildOnly = params['BUILD_ONLY']?.toString() == 'true'
                                 def dryRun = params['DRY_RUN']?.toString() == 'true'
-                                // 生产环境在检出、构建、部署测试之前强校验「发布说明」并记录申请人
-                                if (enableProd && resolvedTrack.track == 'prod' && !buildOnly && !backupOnly && !dryRun) {
-                                    env.CD_TRACK = 'prod'
-                                    env.CD_BRANCH = useBranch
-                                    env.CD_PROD_TARGET = img.envs.prod.target
-                                    prodApprovalGate.validateReleaseNote(
-                                        project: projectName,
-                                        target : img.envs.prod.target,
-                                        branch : useBranch,
-                                    )
-                                }
                                 goCheckout(repo: repo, credentialsId: credentialsId, branch: useBranch)
 
                                 def branchName = (env.GIT_BRANCH_NAME ?: useBranch).toString().trim()
@@ -127,6 +118,15 @@ def call(String stack, Map cfg0, Map hooks) {
                                 env.CD_BACKUP_TARGET = img.envs.backup?.target ?: ''
                                 env.SKIP_DEPLOY = 'false'
                                 env.RUN_TEST = 'true'
+                                // 检出后再记发布申请，审计里的版本才是这次的 git commit
+                                if (enableProd && resolvedTrack.track == 'prod' && !buildOnly && !backupOnly && !dryRun) {
+                                    prodApprovalGate.validateReleaseNote(
+                                        project: projectName,
+                                        target : img.envs.prod.target,
+                                        branch : env.CD_BRANCH,
+                                        version: env.GIT_SHA,
+                                    )
+                                }
                                 cdStatus.update('构建中')
 
                                 // 运维选项（发布页折叠区，只对管理员显示）
@@ -152,25 +152,44 @@ def call(String stack, Map cfg0, Map hooks) {
                                     env.CD_DRY_RUN = 'true'
                                     env.SKIP_DEPLOY = 'true'
                                     cdDryRun(img, [repo: repo, stack: stack])
+                                } else if (env.CD_NOT_BUILT != 'true') {
+                                    needBuildOrDeploy = (env.SKIP_DEPLOY != 'true' || env.BUILD_ONLY == 'true')
+                                    if (needBuildOrDeploy) {
+                                        def srcInfo = cdSourceHash.compute(img)
+                                        env.CD_SOURCE_HASH = srcInfo.hash
+                                        def cache = cdImageCache.load()
+                                        imgPlan = cdImageCheck.plan(img, [sourceHash: srcInfo.hash, cache: cache])
+                                    }
                                 }
                             }
                         }
                     }
 
-                    stage('构建验证') {
+                    stage('AI 评审') {
                         when { expression { return env.CD_NOT_BUILT != 'true' && env.CD_DRY_RUN != 'true' } }
                         steps {
                             script {
-                                def needBuildOrDeploy = (env.SKIP_DEPLOY != 'true' || env.BUILD_ONLY == 'true')
-                                def imgPlan = null
-                                if (needBuildOrDeploy) {
-                                    def src = cdSourceHash.compute(img)
-                                    env.CD_SOURCE_HASH = src.hash
-                                    def cache = cdImageCache.load()
-                                    imgPlan = cdImageCheck.plan(img, [sourceHash: src.hash, cache: cache])
+                                if (hooks.review) {
+                                    hooks.review.call(c, imgPlan)
+                                } else if (repo && env.GIT_FULL) {
+                                    wedataCiReviewGate(
+                                        repositoryUrl: repo,
+                                        commit: env.GIT_FULL,
+                                        baseCommit: sh(script: 'git rev-parse HEAD^', returnStdout: true).trim(),
+                                        environment: env.CD_TRACK,
+                                        gitCredentialId: credentialsId,
+                                    )
+                                } else {
+                                    echo 'wedata-ci review skipped: repository or commit is unavailable'
                                 }
+                            }
+                        }
+                    }
 
-                                hooks.verify.call(c, imgPlan)
+                    stage('构建镜像') {
+                        when { expression { return env.CD_NOT_BUILT != 'true' && env.CD_DRY_RUN != 'true' } }
+                        steps {
+                            script {
                                 if (imgPlan?.allExist) {
                                     // 镜像复用判断
                                     env.CD_IMAGE_REUSED = 'true'
@@ -178,11 +197,9 @@ def call(String stack, Map cfg0, Map hooks) {
                                     echo "[image-reuse] ${why}，跳过测试与镜像构建，直接同步配置并进入部署"
                                     cdImageCheck.applyEnv(img, imgPlan)
                                     cdImageCache.record(img, imgPlan)
-                                } else {
-                                    if (needBuildOrDeploy) {
-                                        hooks.build.call(c, imgPlan)
-                                        cdImageCache.record(img, imgPlan)
-                                    }
+                                } else if (needBuildOrDeploy) {
+                                    hooks.build.call(c, imgPlan)
+                                    cdImageCache.record(img, imgPlan)
                                 }
                                 if (env.SKIP_DEPLOY != 'true') {
                                     // 部署阶段常换节点：把 compose / 配置 / health.txt 先 stash 过去
@@ -208,30 +225,6 @@ build=${env.BUILD_NUMBER}
                 }
             }
 
-            // 测试环境：需要时先人工确认
-            stage('确认测试发布') {
-                when {
-                    expression {
-                        return env.SKIP_DEPLOY != 'true' && env.CD_VERIFY_OK == 'true' &&
-                            env.CD_TRACK == 'test' && env.CD_BACKUP_ONLY != 'true' && testConfirm
-                    }
-                }
-                agent none
-                steps {
-                    script {
-                        def allowed = permittedReleasers()
-                        if (!allowed) {
-                            error('没有可确认测试发布的账号。请在任务权限里授予「测试环境发布」。')
-                        }
-                        def msg = "确认把 ${env.GIT_SHA}（${env.CD_BRANCH}）部署到测试环境 ${env.CD_TEST_TARGET}？\n作者：${displayOr(env.GIT_AUTHOR, '未知')}\n说明：${env.GIT_SUBJECT}"
-                        def approver = timeout(time: testApprovalHours, unit: 'HOURS') {
-                            input message: msg, ok: '确认发布', submitter: allowed, submitterParameter: 'TEST_APPROVER'
-                        }
-                        env.CD_TEST_APPROVER = displayOr(approver, '未知')
-                    }
-                }
-            }
-
             stage('部署测试') {
                 when {
                     beforeAgent true
@@ -244,6 +237,17 @@ build=${env.BUILD_NUMBER}
                 options { timeout(time: deployTimeoutMin, unit: 'MINUTES') }
                 steps {
                     script {
+                        if (testConfirm && env.CD_TRACK == 'test') {
+                            def allowed = permittedReleasers()
+                            if (!allowed) {
+                                error('没有可确认测试发布的账号。请在任务权限里授予「测试环境发布」。')
+                            }
+                            def msg = "确认把 ${env.GIT_SHA}（${env.CD_BRANCH}）部署到测试环境 ${env.CD_TEST_TARGET}？\n作者：${displayOr(env.GIT_AUTHOR, '未知')}\n说明：${env.GIT_SUBJECT}"
+                            def approver = timeout(time: testApprovalHours, unit: 'HOURS') {
+                                input message: msg, ok: '确认发布', submitter: allowed, submitterParameter: 'TEST_APPROVER'
+                            }
+                            env.CD_TEST_APPROVER = displayOr(approver, '未知')
+                        }
                         env.CD_DEPLOY_TARGET = env.CD_TEST_TARGET
                         env.CD_ENV_LABEL = '测试'
                         hooks.unstash.call(c)
@@ -275,6 +279,7 @@ build=${env.BUILD_NUMBER}
                             if (notify) {
                                 cdNotify('testAuto', [credentialId: dingtalkCredential, project: projectName])
                             }
+                            echo "VERIFY OK track=${env.CD_TRACK} test=${env.CD_TEST_DEPLOYED == 'true'}"
                         }
                     }
                 }
@@ -356,21 +361,6 @@ build=${env.BUILD_NUMBER}
                                 ? "CD BACKUP OK ${env.CD_BACKUP_TARGET} image=${env.CD_BACKUP_IMAGE}"
                                 : "CD BACKUP FAILED ${env.CD_BACKUP_TARGET}（生产已发布，请人工补发备用）")
                         }
-                    }
-                }
-            }
-
-            stage('结果校验') {
-                when {
-                    expression { return env.SKIP_DEPLOY != 'true' && env.CD_VERIFY_OK == 'true' }
-                }
-                agent none
-                steps {
-                    script {
-                        if (env.CD_TRACK == 'prod' && env.CD_BACKUP_ONLY != 'true') {
-                            // Restart from Stage 直接从这里重启会跳过审批，拦住
-                            prodApprovalGate.assertApproved(project: projectName)
-                        }
                         def okTest = env.CD_TEST_DEPLOYED == 'true'
                         def okProd = env.CD_PROD_DEPLOYED == 'true'
                         def okBackup = env.CD_BACKUP_DEPLOYED == 'true'
@@ -382,10 +372,17 @@ build=${env.BUILD_NUMBER}
                             if (!(okTest && okProd)) {
                                 error("结果校验失败：测试=${okTest} 生产=${okProd}")
                             }
-                        } else if (!okTest) {
-                            error('结果校验失败：测试环境未部署')
                         }
                         echo "VERIFY OK track=${env.CD_TRACK} test=${okTest} prod=${okProd} backup=${okBackup}"
+                        if (env.CD_TRACK == 'prod' && env.CD_PROD_DEPLOYED == 'true' && env.CD_BACKUP_ONLY != 'true' && env.CD_DRY_RUN != 'true') {
+                            cdGitTag(
+                                repo              : repo,
+                                credentialsId     : credentialsId,
+                                label             : agentLabel,
+                                project           : projectName,
+                                dingtalkCredential: dingtalkCredential,
+                            )
+                        }
                     }
                 }
             }

@@ -194,6 +194,17 @@ def call(String event, Map args = [:]) {
                 tip     : '请运维检查 /var/jenkins_home/audit 与任务目录磁盘权限。',
             ]
             break
+        case 'gitTagFailed':
+            card = [
+                result  : 'info',
+                envName : 'Tag告警',
+                headline: "生产已发布，git tag 失败（${txt(args.tagName) ?: ('prod-' + sha)}）",
+                who     : txt(env.CD_PROD_APPROVER) ?: (txt(env.STARTER) ?: '未知'),
+                whoLabel: '审批人',
+                rows    : [['版本', sha], ['标签', txt(args.tagName)], ['原因', txt(args.reason)], ['构建', txt(env.BUILD_URL)]],
+                tip     : '生产环境已上线；请检查凭据写权限、tag 保护规则或审批人 Jenkins 邮箱后补打 tag。',
+            ]
+            break
         default:
             echo "cdNotify: 未知事件 ${event}，跳过"
             return
