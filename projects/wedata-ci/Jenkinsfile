@@ -4,7 +4,9 @@ if (cdParamsGuard { properties([parameters([
     text(name: 'RELEASE_NOTE', defaultValue: '',
          description: '【生产环境发布必填】本次发布的功能变更、修复内容、影响范围及风险说明（不得为空或仅空白字符）'),
     booleanParam(name: 'DRY_RUN', defaultValue: false,
-         description: '【运维】演练：只检查 SSH、部署目录和 compose，不审批、不重建容器'),
+         description: '【运维】演练：只检查 SSH、.env、部署目录和 compose，不审批、不重建容器'),
+    string(name: 'DEPLOY_BRANCH', defaultValue: 'main',
+         description: '发布分支。生产发布默认 main，必须是远端存在的分支。'),
 ])]) }) { return }
 
 pipeline {
@@ -16,37 +18,83 @@ pipeline {
     buildDiscarder(logRotator(numToKeepStr: '20'))
   }
   stages {
+    stage('AI 评审') {
+      when { expression { return params.DRY_RUN?.toString() != 'true' } }
+      steps {
+        script {
+          def branch = (params.DEPLOY_BRANCH ?: 'main').toString().trim()
+          if (!(branch ==~ /^[A-Za-z0-9._\/-]+$/) || branch.startsWith('-') || branch.contains('..')) {
+            error("发布分支不合法：${branch}")
+          }
+          withCredentials([sshUserPrivateKey(credentialsId: 'martech-test-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+            def refs = sh(
+              script: "set -euo pipefail; ssh -i \"\$SSH_KEY\" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 \"\$SSH_USER@10.0.30.155\" 'cd /data/stacks/wedata-ci && printf \"%s\\n\" \"\$(git rev-parse HEAD)\" && git ls-remote origin refs/heads/${branch}'",
+              returnStdout: true,
+            ).trim().readLines()
+            if (refs.size() < 2) error("远端分支不存在或无法解析：${branch}")
+            def baseSha = refs[0].trim()
+            def commitSha = refs[1].tokenize()[0]
+            if (!(baseSha ==~ /^[0-9a-f]{40}$/) || !(commitSha ==~ /^[0-9a-f]{40}$/)) error("版本不是完整 git SHA：${refs}")
+            if (baseSha == commitSha) error("${branch} 没有相对当前部署版本的代码变更")
+            env.CD_BRANCH = branch
+            env.REVIEW_BASE_COMMIT = baseSha
+            env.REVIEW_COMMIT = commitSha
+            env.GIT_FULL = commitSha
+            env.GIT_SHA = commitSha.take(7)
+            echo "评审分支 ${branch}@${env.GIT_SHA}，基线 ${baseSha.take(7)}"
+          }
+          wedataCiReviewGate(repositoryUrl: 'https://github.com/Ad-Quanta/WeData-CI.git', commit: env.REVIEW_COMMIT, baseCommit: env.REVIEW_BASE_COMMIT, environment: "prod", gitCredentialId: 'github-token', wedataCiGitKeyId: 'github.com')
+        }
+      }
+    }
     stage('构建验证') {
       steps {
         script {
           env.STARTER = opsAction.starterName()
           env.CD_TRACK = 'prod'
-          env.CD_BRANCH = 'main'
+          def normalizedBranch = (env.CD_BRANCH ?: params.DEPLOY_BRANCH ?: 'main').toString().trim()
+          if (!(normalizedBranch ==~ /^[A-Za-z0-9._\/-]+$/) || normalizedBranch.startsWith('-') || normalizedBranch.contains('..')) {
+            error("发布分支不合法：${normalizedBranch}")
+          }
+          env.CD_BRANCH = normalizedBranch
           env.CD_PROD_TARGET = 'wedata-ci@10.0.30.155'
-          env.GIT_SHA = 'wedata'
           cdStatus.update('构建中')
           withCredentials([sshUserPrivateKey(credentialsId: 'martech-test-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
             sh '''set -euo pipefail
-              ssh -i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 "$SSH_USER@10.0.30.155" '
+              ssh -i "\$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 "\$SSH_USER@10.0.30.155" '
                 set -eu
                 test -d /data/stacks/wedata-ci
                 test -f /data/stacks/wedata-ci/compose.yaml
-                test -f /home/hadoop/Projects/wedata-ci-review-fix/jenkins_worker.go
-                test -f /home/hadoop/Projects/wedata-ci-review-fix/jenkins_review_store.go
-                test -f /home/hadoop/Projects/wedata-ci-review-fix/jenkins_review.go
+                test -f /data/stacks/wedata-ci/.env
                 curl -fsS http://127.0.0.1:56727/healthz >/dev/null
                 echo WEDATA_DRY_OK
               '
             '''
+            def deployBranch = env.CD_BRANCH
+            def remoteSha = sh(
+              script: """set -euo pipefail
+                ssh -i "\$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 "\$SSH_USER@10.0.30.155" \
+                  'cd /data/stacks/wedata-ci && git ls-remote origin refs/heads/${deployBranch}'
+              """,
+              returnStdout: true
+            ).trim()
+            def fullSha = remoteSha.tokenize()[0]
+            if (!(fullSha ==~ /^[0-9a-f]{40}$/)) {
+              error("无法解析 WeData-CI ${deployBranch} 的 git commit：${remoteSha}")
+            }
+            env.GIT_FULL = fullSha
+            env.GIT_SHA = fullSha.take(7)
+            echo "发布版本 ${env.CD_BRANCH}@${env.GIT_SHA} (${env.GIT_FULL})"
           }
           if (params.DRY_RUN?.toString() == 'true') {
             env.CD_DRY_RUN = 'true'
-            currentBuild.description = '演练完成｜main｜wedata-ci'
+            currentBuild.description = "演练完成｜${env.CD_BRANCH}｜${env.GIT_SHA}"
           } else {
             prodApprovalGate.validateReleaseNote(
               project: 'wedata-ci',
               target : env.CD_PROD_TARGET,
               branch : env.CD_BRANCH,
+              version: env.GIT_SHA,
             )
           }
         }
@@ -60,8 +108,8 @@ pipeline {
           prodApprovalGate.require(
             project: 'wedata-ci',
             target: 'wedata-ci@10.0.30.155',
-            branch: 'main',
-            version: 'main',
+            branch: env.CD_BRANCH,
+            version: env.GIT_SHA,
             ok: '批准发布',
             timeoutHours: 24,
           )
@@ -73,31 +121,32 @@ pipeline {
       when { expression { return env.CD_DRY_RUN != 'true' } }
       steps {
         script {
-          prodApprovalGate.assertApproved(deployStage: '部署生产', project: 'wedata-ci')
+          prodApprovalGate.assertApproved(deployStage: '部署生产', project: 'wedata-ci', sha: env.GIT_SHA)
+          if (!(env.GIT_FULL ==~ /^[0-9a-f]{40}$/)) {
+            error("部署前缺少已审批的 git commit")
+          }
           withCredentials([sshUserPrivateKey(credentialsId: 'martech-test-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
-            sh '''set -euo pipefail
-ssh -i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 "$SSH_USER@10.0.30.155" 'bash -s' <<'REMOTE'
+            sh """set -euo pipefail
+ssh -i "\$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 "\$SSH_USER@10.0.30.155" 'bash -s' <<'REMOTE'
 set -euo pipefail
+DEPLOY_SHA='${env.GIT_FULL}'
+DEPLOY_BRANCH='${env.CD_BRANCH}'
 if [ -d /data/stacks/wedata-ci/.git ]; then
-  cd /data/stacks/wedata-ci && git fetch origin main && git checkout -B main origin/main
+  cd /data/stacks/wedata-ci && git reset --hard HEAD && git fetch origin "\$DEPLOY_BRANCH" && git checkout --detach "\$DEPLOY_SHA"
 else
-  git clone --branch main --single-branch https://github.com/Ad-Quanta/WeData-CI.git /data/stacks/wedata-ci
+  git clone --branch "\$DEPLOY_BRANCH" --single-branch https://github.com/Ad-Quanta/WeData-CI.git /data/stacks/wedata-ci
+  cd /data/stacks/wedata-ci && git checkout --detach "\$DEPLOY_SHA"
 fi
-# 检出后写回当前审核代码，避免部署目录和正在运行的审核逻辑不一致。
-cp /home/hadoop/Projects/wedata-ci-review-fix/jenkins_worker.go /data/stacks/wedata-ci/internal/app/jenkins_worker.go
-cp /home/hadoop/Projects/wedata-ci-review-fix/jenkins_review.go /data/stacks/wedata-ci/internal/app/jenkins_review.go
-cp /home/hadoop/Projects/wedata-ci-review-fix/jenkins_review_store.go /data/stacks/wedata-ci/internal/store/jenkins_review.go
+test "\$(git rev-parse HEAD)" = "\$DEPLOY_SHA"
 cd /data/stacks/wedata-ci
-if [ ! -f config.yaml ]; then cp /home/hadoop/Projects/auto-github/config.yaml config.yaml; fi
+test -f .env
 if [ ! -f secrets/adquanta-auto-ci.2026-09-03.private-key.pem ]; then cp /home/hadoop/Projects/auto-github/secrets/adquanta-auto-ci.2026-09-03.private-key.pem secrets/; fi
-sed -i s/adquanta-wedata-ci/adquanta-auto-ci/ config.yaml
-grep -q '0.0.0.0:56727' config.yaml || sed -i 's/127.0.0.1:56727/0.0.0.0:56727/' config.yaml
 docker stop auto-ci-auto-ci-1 || true
 docker compose config >/dev/null
 docker compose up -d --build
 docker compose ps
 REMOTE
-'''
+"""
           }
           env.CD_PROD_DEPLOYED = 'true'
         }
@@ -108,7 +157,7 @@ REMOTE
     success {
       script {
         if (env.CD_DRY_RUN == 'true') {
-          currentBuild.description = '演练完成｜main｜wedata-ci'
+          currentBuild.description = "演练完成｜${env.CD_BRANCH ?: 'main'}｜${env.GIT_SHA ?: ''}"
         } else if (env.CD_PROD_DEPLOYED == 'true') {
           cdStatus.finish('success')
           prodApprovalGate.recordResult('SUCCESS', [project: 'wedata-ci'])
