@@ -137,6 +137,8 @@ def normalize(Map cfg, String baseJson) {
             publishPort  : publishPort,
             stackDir     : stackDir,
             envFile      : envFile,
+            secretEnv    : merge(asMap(cfg.secretEnv), asMap(raw.secretEnv)),
+            secretYaml   : mergeYaml(asMap(cfg.secretYaml), asMap(raw.secretYaml)),
             hostGateway  : hostGateway,
             imageRepo    : repo,
             registryHost : repo.split('/')[0],
@@ -210,6 +212,20 @@ def merge(Map a, Map b) {
     def out = new LinkedHashMap(a)
     b.each { k, v -> out[k] = v }
     return out
+}
+
+@NonCPS
+def mergeYaml(Map a, Map b) {
+    if (!a && !b) {
+        return [:]
+    }
+    def aKeys = (a.containsKey('keys') && a.keys instanceof Map) ? (a.keys as Map) : a
+    def bKeys = (b.containsKey('keys') && b.keys instanceof Map) ? (b.keys as Map) : b
+    def file = txt(b.file, a.file, 'config.yaml')
+    def keys = new LinkedHashMap()
+    aKeys.each { k, v -> keys[k] = v }
+    bKeys.each { k, v -> keys[k] = v }
+    return keys.isEmpty() ? [:] : [file: file, keys: keys]
 }
 
 @NonCPS

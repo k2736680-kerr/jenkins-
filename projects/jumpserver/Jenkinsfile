@@ -9,6 +9,12 @@ composeStackPipeline(
     images        : [[var: 'JUMPSERVER_CORE_IMAGE', repo: 'moyoung-cn-guangzhou.cr.volces.com/service/jumpserver-core',
                       dockerfile: 'docker/Dockerfile', buildArgs: [VERSION: '{sha}']]],
     composeFile   : 'docker/docker-compose.yaml',
+    secretEnv     : [
+        SECRET_KEY: 'jumpserver-prod-secret-key',
+        BOOTSTRAP_TOKEN: 'jumpserver-prod-bootstrap-token',
+        DB_PASSWORD: 'jumpserver-prod-db-password',
+        REDIS_PASSWORD: 'jumpserver-prod-redis-password',
+    ],
     composeCmd    : 'bash compose.sh',
     pullServices  : ['core'],
     timeoutMinutes: 120,

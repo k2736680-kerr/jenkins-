@@ -36,11 +36,17 @@ composer test
         hostGateway  : '10.0.80.214',
     ],
     prod              : [
+        secretEnv    : [
+            DB_PASSWORD: 'alphecca-grpc-prod-db-password',
+        ],
         target       : 'prod-5',
         publishPort  : '9509',
         hostGateway  : 'host-gateway',
     ],
     backup            : [
+        secretEnv    : [
+            DB_PASSWORD: 'alphecca-grpc-backup-db-password',
+        ],
         target       : 'backup-mini',
         stackDir     : '/Users/mario/docker/alphecca-grpc',
         volumeRoot   : '/Users/mario/docker/alphecca-grpc/volume',

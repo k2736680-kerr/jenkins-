@@ -43,5 +43,12 @@ phpCdPipeline(
         platform     : 'linux/amd64',
         publishPort  : '18183',
         stackDir     : '/data/stacks/spica',
+        secretEnv    : [
+            APP_KEY            : 'spica-prod-app-key',
+            DB_PASSWORD        : 'spica-prod-db-password',
+            TOS_ACCESS_KEY     : 'spica-prod-tos-access-key',
+            TOS_SECRET_KEY     : 'spica-prod-tos-secret-key',
+            ATRIA_CLIENT_SECRET: 'spica-prod-atria-client-secret',
+        ],
     ],
 )

@@ -129,6 +129,8 @@ def record(Map img, Map cfg = [:]) {
         ]
         if (cfg.containsKey('enableTest')) {
             publish.enableTest = (cfg.enableTest == true || cfg.enableTest?.toString() == 'true')
+        } else if (envs.containsKey('prod') && !envs.containsKey('test')) {
+            publish.enableTest = false
         }
         def text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(
             [project: img.project.toString(), configFile: file, configFiles: configFiles, appLogDir: appLogDir, envs: envs, publish: publish]))

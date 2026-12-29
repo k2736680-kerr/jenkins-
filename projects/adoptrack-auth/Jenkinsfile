@@ -32,6 +32,17 @@ goCdPipeline(
         publishPort  : '9999',
     ],
     prod              : [
+        secretEnv    : [
+            AUTH_ADMIN_SESSION_SECRET: 'adoptrack-auth-prod-auth-admin-session-secret',
+            GOTRUE_EXTERNAL_GOOGLE_SECRET: 'adoptrack-auth-prod-gotrue-external-google-secret',
+            GOTRUE_EXTERNAL_APPLE_SECRET: 'adoptrack-auth-prod-gotrue-external-apple-secret',
+            GOTRUE_SMTP_PASS: 'adoptrack-auth-prod-gotrue-smtp-pass',
+            TENANT_CREDENTIAL_ENCRYPTION_KEY: 'adoptrack-auth-prod-tenant-credential-encryption-key',
+            TENANT_PROVISIONER_SHARED_SECRET: 'adoptrack-auth-prod-tenant-provisioner-shared-secret',
+            GOTRUE_EXTERNAL_KEYCLOAK_SECRET: 'adoptrack-auth-prod-gotrue-external-keycloak-secret',
+            DINGTALK_CLIENT_SECRET: 'adoptrack-auth-prod-dingtalk-client-secret',
+            DINGTALK_OIDC_CLIENT_SECRET: 'adoptrack-auth-prod-dingtalk-oidc-client-secret',
+        ],
         target       : 'prod-200',
         publishPort  : '9999',
     ],

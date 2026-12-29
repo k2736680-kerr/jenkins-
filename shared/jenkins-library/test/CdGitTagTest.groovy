@@ -137,11 +137,11 @@ check('失败降级：标黄、只告警一次、不抛异常') {
     assert ctx.env.CD_GIT_TAG_FAILED == 'true'
     assert ctx.build.result == 'UNSTABLE'
     assert ctx.unstables.size() == 1
-    assert ctx.alerts.size() == 1 && ctx.alerts[0].ev == 'gitTagFailed'
+    assert ctx.alerts.isEmpty()
     assert ctx.echoed.any { it.contains('GIT TAG FAILED prod-8ac23de') }
-    // 第二次调用不重复告警
+    // 再次调用仍不发送单独钉钉告警
     ctx.s.handleFailure('prod-8ac23de', 'again', 'vega-server', 'dingtalk-webhook')
-    assert ctx.alerts.size() == 1
+    assert ctx.alerts.isEmpty()
 }
 
 if (failed) { System.exit(1) }

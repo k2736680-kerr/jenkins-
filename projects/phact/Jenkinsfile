@@ -37,11 +37,28 @@ phpCdPipeline(
         hostGateway  : '10.0.80.214',
     ],
     prod              : [
+        secretEnv    : [
+            APP_KEY: 'phact-prod-app-key',
+            DB_PASSWORD: 'phact-prod-db-password',
+            REDIS_PASSWORD: 'phact-prod-redis-password',
+            ATRIA_CLIENT_SECRET: 'phact-prod-atria-client-secret',
+            TOS_ACCESS_KEY: 'phact-prod-tos-access-key',
+            TOS_SECRET_KEY: 'phact-prod-tos-secret-key',
+            SEVENTEENTRACK_API_KEY: 'phact-prod-seventeentrack-api-key',
+        ],
         target       : 'prod-5',
         publishPort  : '18006',
         hostGateway  : 'host-gateway',
     ],
     backup            : [
+        secretEnv    : [
+            APP_KEY: 'phact-backup-app-key',
+            DB_PASSWORD: 'phact-backup-db-password',
+            REDIS_PASSWORD: 'phact-backup-redis-password',
+            ATRIA_CLIENT_SECRET: 'phact-backup-atria-client-secret',
+            TOS_ACCESS_KEY: 'phact-backup-tos-access-key',
+            TOS_SECRET_KEY: 'phact-backup-tos-secret-key',
+        ],
         target       : 'backup-mini',
         stackDir     : '/Users/mario/docker/phact',
         volumeRoot   : '/Users/mario/docker/phact/volume',

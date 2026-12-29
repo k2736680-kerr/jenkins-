@@ -10,5 +10,12 @@ composeStackPipeline(
                       dockerfile: 'docker/Dockerfile', buildArgs: [VERSION: '{sha}']]],
     composeFile   : 'docker/docker-compose.yaml',
     envFile       : true,
+    secretEnv     : [
+        SQL_DSN: 'new-api-prod-sql-dsn',
+        SESSION_SECRET: 'new-api-prod-session-secret',
+        CRYPTO_SECRET: 'new-api-prod-crypto-secret',
+        LOG_SQL_DSN: 'new-api-prod-log-sql-dsn',
+        OTEL_EXPORTER_OTLP_HEADERS: 'new-api-prod-otel-headers',
+    ],
     timeoutMinutes: 90,
 )

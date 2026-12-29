@@ -36,11 +36,17 @@ composer test
         hostGateway  : '10.0.80.214',
     ],
     prod              : [
+        secretEnv    : [
+            DB_PASSWORD: 'sirius-grpc-prod-db-password',
+        ],
         target       : 'prod-5',
         publishPort  : '9507',
         hostGateway  : 'host-gateway',
     ],
     backup            : [
+        secretEnv    : [
+            DB_PASSWORD: 'sirius-grpc-backup-db-password',
+        ],
         target       : 'backup-mini',
         stackDir     : '/Users/mario/docker/sirius-grpc',
         volumeRoot   : '/Users/mario/docker/sirius-grpc/volume',

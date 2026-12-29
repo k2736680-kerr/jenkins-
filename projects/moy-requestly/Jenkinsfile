@@ -20,11 +20,27 @@ nextjsCdPipeline(
         publishPort  : '18007',
     ],
     prod              : [
+        secretEnv    : [
+            NEXTAUTH_SECRET: 'moy-requestly-prod-nextauth-secret',
+            EXT_DB_ALPHECCA_PASSWORD: 'moy-requestly-prod-ext-db-alphecca-password',
+            EXT_DB_FIRMWARE_PASSWORD: 'moy-requestly-prod-ext-db-firmware-password',
+            DASHSCOPE_API_KEY: 'moy-requestly-prod-dashscope-api-key',
+            TOS_ACCESS_KEY: 'moy-requestly-prod-tos-access-key',
+            TOS_SECRET_KEY: 'moy-requestly-prod-tos-secret-key',
+        ],
         target       : 'prod-5',
         publishPort  : '18007',
         migrate      : false,
     ],
     backup            : [
+        secretEnv    : [
+            NEXTAUTH_SECRET: 'moy-requestly-backup-nextauth-secret',
+            EXT_DB_ALPHECCA_PASSWORD: 'moy-requestly-backup-ext-db-alphecca-password',
+            EXT_DB_FIRMWARE_PASSWORD: 'moy-requestly-backup-ext-db-firmware-password',
+            DASHSCOPE_API_KEY: 'moy-requestly-backup-dashscope-api-key',
+            TOS_ACCESS_KEY: 'moy-requestly-backup-tos-access-key',
+            TOS_SECRET_KEY: 'moy-requestly-backup-tos-secret-key',
+        ],
         target       : 'backup-mini',
         stackDir     : '/Users/mario/docker/moy-requestly',
         volumeRoot   : '/Users/mario/docker/moy-requestly/volume',

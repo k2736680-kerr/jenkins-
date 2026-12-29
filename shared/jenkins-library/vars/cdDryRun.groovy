@@ -28,14 +28,45 @@ def call(Map img, Map opts = [:]) {
             continue
         }
         withCredentials([sshUserPrivateKey(credentialsId: e.sshCredential, keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_CRED_USER')]) {
-            withEnv(["DRY_HOST=${e.host}", "DRY_PORT=${e.sshPort}", "DRY_USER=${e.sshUser}"]) {
-                def rc = sh(returnStatus: true, script: '''ssh -i "$SSH_KEY" -p "$DRY_PORT" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 "$DRY_USER@$DRY_HOST" true''')
-                if (rc == 0) {
-                    echo "SSH 连通：${name} ${e.sshUser}@${e.host}:${e.sshPort}"
+            def hasSec = (e.secretEnv instanceof Map && !e.secretEnv.isEmpty()) || (e.secretYaml instanceof Map && !e.secretYaml.isEmpty())
+            withEnv(["DRY_HOST=${e.host}", "DRY_PORT=${e.sshPort}", "DRY_USER=${e.sshUser}",
+                     "DRY_DIR=${e.stackDir ?: '-'}", "DRY_NEED_PY=${hasSec ? '1' : '0'}"]) {
+                def out = sh(returnStdout: true, script: '''
+                  set +e
+                  ssh -i "$SSH_KEY" -p "$DRY_PORT" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 "$DRY_USER@$DRY_HOST" bash -s -- "$DRY_DIR" "$DRY_NEED_PY" <<'REMOTE'
+ovr=none
+dir="$1"; need_py="$2"
+[ "$dir" = "-" ] && dir=""
+if [ -n "$dir" ] && [ -d "$dir" ]; then
+  for cand in docker-compose.override.yaml docker-compose.override.yml compose.override.yaml compose.override.yml; do
+    if [ -f "$dir/$cand" ]; then ovr="$cand"; break; fi
+  done
+fi
+py=skip
+if [ "$need_py" = "1" ]; then
+  if command -v python3 >/dev/null 2>&1; then py=$(python3 --version 2>&1 | tr ' ' _); else py=MISSING; fi
+fi
+echo "SSH_OK override=$ovr python3=$py"
+REMOTE
+                  rc=$?
+                  [ "$rc" -eq 0 ] || echo "SSH_FAIL rc=$rc"
+                ''').trim()
+                if (out.contains('SSH_OK')) {
+                    echo "SSH 连通：${name} ${e.sshUser}@${e.host}:${e.sshPort}（${out}）"
+                    if (out.contains('python3=MISSING')) {
+                        problems << "${name} 目标机缺少 python3（secretEnv/secretYaml 注入需要 python3）"
+                    }
                 } else {
-                    problems << "${name} SSH 连不上：${e.sshUser}@${e.host}:${e.sshPort}（rc=${rc}）"
+                    problems << "${name} SSH 连不上：${e.sshUser}@${e.host}:${e.sshPort}（${out}）"
                 }
             }
+        }
+        if (e.secretEnv instanceof Map && !e.secretEnv.isEmpty()) {
+            echo "secretEnv（${name}）已声明：${e.secretEnv.keySet().toList().sort().join(', ')}"
+        }
+        if (e.secretYaml instanceof Map && !e.secretYaml.isEmpty()) {
+            def yk = (e.secretYaml.keys instanceof Map) ? e.secretYaml.keys : e.secretYaml
+            echo "secretYaml（${name}）已声明（${e.secretYaml.file ?: 'config.yaml'}）：${yk.keySet().toList().sort().join(', ')}"
         }
     }
     if (problems) {

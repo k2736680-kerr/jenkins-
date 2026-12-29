@@ -19,13 +19,13 @@ goCdPipeline(
         entry                 : 'vega-api',   // compare 从镜像拷 /app/vega-api
     ],
 
-    test                : [ target: 'test-214',
+    test                : [target: 'test-214',
                             publishPort: '8181',],
-    prod                : [ target: 'prod-5',
+    prod                : [ secretEnv: [DB_PASSWORD: 'vega-api-prod-db-password', QINIU_ACCESS_KEY: 'vega-api-prod-qiniu-access-key', QINIU_SECRET_KEY: 'vega-api-prod-qiniu-secret-key', TOS_ACCESS_KEY: 'vega-api-prod-tos-access-key', TOS_SECRET_KEY: 'vega-api-prod-tos-secret-key'], target: 'prod-5',
                             publishPort: '8090',],
 
     // 备用生产（Mac mini）：生产环境发布成功后自动跟随；失败只告警
-    backup              : [ target: 'backup-mini',
+    backup              : [ secretEnv: [DB_PASSWORD: 'vega-api-backup-db-password', QINIU_ACCESS_KEY: 'vega-api-backup-qiniu-access-key', QINIU_SECRET_KEY: 'vega-api-backup-qiniu-secret-key', TOS_ACCESS_KEY: 'vega-api-backup-tos-access-key', TOS_SECRET_KEY: 'vega-api-backup-tos-secret-key'], target: 'backup-mini',
                             stackDir: '/Users/mario/docker/vega-api',
                             publishPort: '8090',],
 

@@ -10,6 +10,9 @@ composeStackPipeline(
     images        : [[var: 'MAGPIE_IMAGE', image: 'ghcr.io/yetone/magpie:0.1.4780']],
     approvalNotice: 'Magpie 使用官方镜像，不检出源码、不构建镜像。',
     envFile       : true,
+    secretEnv     : [
+        MAGPIE_WEB_KEY: 'magpie-prod-magpie-web-key',
+    ],
     composeText   : '''services:
   magpie:
     image: ${MAGPIE_IMAGE:?MAGPIE_IMAGE is required}

@@ -10,5 +10,6 @@ composeStackPipeline(
                       dockerfile: 'docker/Dockerfile', buildArgs: [VERSION: '{sha}', GIT_COMMIT: '{sha}']]],
     composeFile   : 'docker/docker-compose.yaml',
     envFile       : true,
+    secretEnv     : [BYTEBASE_DB_PASSWORD: 'bytebase-prod-db-password'],
     timeoutMinutes: 90,
 )

@@ -35,15 +35,22 @@ pipeline {
             def baseSha = refs[0].trim()
             def commitSha = refs[1].tokenize()[0]
             if (!(baseSha ==~ /^[0-9a-f]{40}$/) || !(commitSha ==~ /^[0-9a-f]{40}$/)) error("版本不是完整 git SHA：${refs}")
-            if (baseSha == commitSha) error("${branch} 没有相对当前部署版本的代码变更")
             env.CD_BRANCH = branch
             env.REVIEW_BASE_COMMIT = baseSha
             env.REVIEW_COMMIT = commitSha
             env.GIT_FULL = commitSha
             env.GIT_SHA = commitSha.take(7)
-            echo "评审分支 ${branch}@${env.GIT_SHA}，基线 ${baseSha.take(7)}"
+            if (baseSha == commitSha) {
+              env.CD_NO_CODE_DIFF = 'true'
+              echo "无代码变更（配置重部署）：${branch}@${env.GIT_SHA}，跳过 AI 评审"
+            } else {
+              env.CD_NO_CODE_DIFF = 'false'
+              echo "评审分支 ${branch}@${env.GIT_SHA}，基线 ${baseSha.take(7)}"
+            }
           }
-          wedataCiReviewGate(repositoryUrl: 'https://github.com/Ad-Quanta/WeData-CI.git', commit: env.REVIEW_COMMIT, baseCommit: env.REVIEW_BASE_COMMIT, environment: "prod", gitCredentialId: 'github-token', wedataCiGitKeyId: 'github.com')
+          if (env.CD_NO_CODE_DIFF != 'true') {
+            wedataCiReviewGate(repositoryUrl: 'https://github.com/Ad-Quanta/WeData-CI.git', commit: env.REVIEW_COMMIT, baseCommit: env.REVIEW_BASE_COMMIT, environment: "prod", gitCredentialId: 'github-token', wedataCiGitKeyId: 'github.com')
+          }
         }
       }
     }
@@ -125,6 +132,27 @@ pipeline {
           if (!(env.GIT_FULL ==~ /^[0-9a-f]{40}$/)) {
             error("部署前缺少已审批的 git commit")
           }
+          cdSecretEnv.inject(
+            secretEnv    : [
+              JENKINS_TOKEN: 'wedata-ci-prod-jenkins-token',
+              GITHUB_WEBHOOK_SECRET: 'wedata-ci-prod-github-webhook-secret',
+              STORAGE_DATABASE_URL: 'wedata-ci-prod-database-url',
+              DINGTALK_WEBHOOK_URL: 'wedata-ci-prod-dingtalk-webhook-url',
+              ANALYSIS_HYPERDX_WEBHOOK_SECRET: 'wedata-ci-prod-hyperdx-webhook-secret',
+              ANALYSIS_HYPERDX_DINGTALK_WEBHOOK_URL: 'wedata-ci-prod-hyperdx-dingtalk-url',
+              ANALYSIS_CRASHLYTICS_WEBHOOK_SECRET: 'wedata-ci-prod-crashlytics-webhook-secret',
+              ANALYSIS_CRASHLYTICS_DINGTALK_WEBHOOK_URL: 'wedata-ci-prod-crashlytics-dingtalk-url',
+              ANALYSIS_LINEAR_WEBHOOK_SECRET: 'wedata-ci-prod-linear-webhook-secret',
+              ANALYSIS_LINEAR_API_KEY: 'wedata-ci-prod-linear-api-key',
+              ANALYSIS_LINEAR_DINGTALK_WEBHOOK_URL: 'wedata-ci-prod-linear-dingtalk-url',
+            ],
+            envFile      : '/data/stacks/wedata-ci/.env',
+            host         : '10.0.30.155',
+            sshPort      : '22',
+            sshUser      : 'hadoop',
+            sshCredential: 'martech-test-ssh',
+            backupDir    : '/data/stacks/wedata-ci/.archive/config',
+          )
           withCredentials([sshUserPrivateKey(credentialsId: 'martech-test-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
             sh """set -euo pipefail
 ssh -i "\$SSH_KEY" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 "\$SSH_USER@10.0.30.155" 'bash -s' <<'REMOTE'

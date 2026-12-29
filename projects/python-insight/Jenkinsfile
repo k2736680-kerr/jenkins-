@@ -22,11 +22,19 @@ pythonCdPipeline(
         publishPort  : '18011',
     ],
     prod              : [
+        secretEnv    : [
+            password: 'python-insight-prod-password',
+            DASHSCOPE_API_KEY: 'python-insight-prod-dashscope-api-key',
+        ],
         target       : 'prod-5',
         publishPort  : '8000',
         migrate      : false,
     ],
     backup            : [
+        secretEnv    : [
+            password: 'python-insight-backup-password',
+            DASHSCOPE_API_KEY: 'python-insight-backup-dashscope-api-key',
+        ],
         target       : 'backup-mini',
         stackDir     : '/Users/mario/docker/python-insight',
         volumeRoot   : '/Users/mario/docker/python-insight/volume',

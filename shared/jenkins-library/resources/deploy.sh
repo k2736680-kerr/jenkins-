@@ -315,6 +315,13 @@ fi
 # --- 5) compose：基础文件每次重写；override 只建一次，之后不碰 ---
 seed_override() {
   [ -f "${OVERRIDE}" ] && return 0
+  local alt
+  for alt in "${STACK_DIR}/docker-compose.override.yml" "${STACK_DIR}/compose.override.yaml" "${STACK_DIR}/compose.override.yml"; do
+    if [ -f "${alt}" ]; then
+      log "检测到已有 override：${alt}，不重复创建 ${OVERRIDE}"
+      return 0
+    fi
+  done
   cat > "${OVERRIDE}" <<'OVR'
 # 手改请写在这个文件里。部署脚本永远不会修改或删除它。
 # 相邻的 docker-compose.yaml 来自业务仓，流水线注入镜像/端口后每次发布覆盖；本文件优先级更高。
@@ -438,7 +445,15 @@ show_logs() {
 
 # 发布前自检（合并 override 后）：语法、本项目镜像都是 $1、健康检查的容器都在。失败就不切换。
 verify_compose() {
-  local want="$1" repo="${1%:*}" out bad="" img name
+  local want="$1" repo="${1%:*}" out bad="" img name ovr=""
+  for cand in docker-compose.override.yaml docker-compose.override.yml compose.override.yaml compose.override.yml; do
+    if [ -f "${cand}" ]; then ovr="${cand}"; break; fi
+  done
+  if [ -n "${ovr}" ]; then
+    log "compose override detected: ${ovr}"
+  else
+    log "compose override: none"
+  fi
   out="$(compose config 2>&1)" || die "DEPLOY_FAILED: compose 语法错误：$(printf '%s' "${out}" | tail -3 | tr -s '[:space:]' ' ')"
   while IFS= read -r img; do
     case "${img}" in

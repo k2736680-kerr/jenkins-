@@ -71,6 +71,7 @@ def normalize(Map cfg) {
             publishPort       : publishPort,
             stackDir          : stackDir,
             envFile           : envFile,
+            secretEnv         : mergeMap(asMap(cfg.secretEnv), asMap(raw.secretEnv)),
             volumeRoot        : txt(raw.volumeRoot, "/data/volumes/${project}"),
             hostGateway       : txt(raw.hostGateway, host),
             imageRepo         : txt(raw.imageRepo, topRepo),
@@ -119,4 +120,11 @@ def txt(Object... items) {
 @NonCPS
 def asMap(Object v) {
     return (v instanceof Map) ? new LinkedHashMap(v as Map) : [:]
+}
+
+@NonCPS
+def mergeMap(Map a, Map b) {
+    def out = new LinkedHashMap(a)
+    b.each { k, v -> out[k] = v }
+    return out
 }

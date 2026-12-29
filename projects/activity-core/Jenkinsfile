@@ -19,7 +19,7 @@ goCdPipeline(
         target       : 'test-214',
         publishPort  : '18090',
     ],
-    prod              : [
+    prod              : [ secretYaml: [file: '/data/stacks/activity-core/config.yaml', keys: ['database.password': 'activity-core-prod-database-password', 'redis.password': 'activity-core-prod-redis-password', 'supabase.jwt_secret': 'activity-core-prod-supabase-jwt-secret', 'dingconnect.api_key': 'activity-core-prod-dingconnect-api-key', 'tremendous.api_key': 'activity-core-prod-tremendous-api-key', 'tremendous.webhook_private_key': 'activity-core-prod-tremendous-webhook-private-key', 'activity_v2_game.webhook_secret': 'activity-core-prod-activity-v2-game-webhook-secret', 'activity_v2_game.api_key': 'activity-core-prod-activity-v2-game-api-key']],
         target       : 'prod-tencent',
         publishPort  : '18090',
         imageRepo    : 'moyoung-ap-southeast-1.cr.volces.com/ad_products/activity-core',

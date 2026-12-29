@@ -242,18 +242,5 @@ def handleFailure(String tagName, String reason, String project, String dingtalk
     } catch (Throwable ignored) {
         currentBuild.result = currentBuild.result ?: 'UNSTABLE'
     }
-    if (env.CD_GIT_TAG_ALERTED != 'true') {
-        env.CD_GIT_TAG_ALERTED = 'true'
-        try {
-            cdNotify('gitTagFailed', [
-                credentialId: dingtalkCredential,
-                project     : project,
-                tagName     : tagName,
-                reason      : reason,
-            ])
-        } catch (Throwable t) {
-            echo "GIT_TAG_ALERT_FAILED err=${t.getClass().simpleName}"
-        }
-    }
     return [status: 'FAILED', tagName: tagName, reason: reason]
 }

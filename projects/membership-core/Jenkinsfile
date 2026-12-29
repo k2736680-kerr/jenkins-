@@ -19,7 +19,7 @@ goCdPipeline(
         target       : 'test-214',
         publishPort  : '18091',
     ],
-    prod              : [
+    prod              : [ secretYaml: [file: '/data/stacks/membership-core/config.yaml', keys: ['database.dsn': 'membership-core-prod-database-dsn', 'service_auth.token': 'membership-core-prod-service-auth-token', 'tenants.dafit.auth.jwt_secret': 'membership-core-prod-tenants-dafit-auth-jwt-secret', 'tenants.dafit.revenuecat.api_key': 'membership-core-prod-tenants-dafit-revenuecat-api-key']],
         target       : 'prod-200',
         publishPort  : '8083',
     ],

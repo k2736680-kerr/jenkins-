@@ -22,6 +22,17 @@ phpCdPipeline(
         publishPort : '18001',
     ],
     prod              : [
+        secretEnv    : [
+            APP_KEY: 'vega-server-prod-app-key',
+            DB_PASSWORD: 'vega-server-prod-db-password',
+            REDIS_PASSWORD: 'vega-server-prod-redis-password',
+            ACCESS_KEY: 'vega-server-prod-access-key',
+            SECRET_KEY: 'vega-server-prod-secret-key',
+            ATRIA_CLIENT_SECRET: 'vega-server-prod-atria-client-secret',
+            SVG_ATRIA_CLIENT_SECRET: 'vega-server-prod-svg-atria-client-secret',
+            TOS_ACCESS_KEY: 'vega-server-prod-tos-access-key',
+            TOS_SECRET_KEY: 'vega-server-prod-tos-secret-key',
+        ],
         target      : 'prod',
         host        : '10.0.10.5',
         sshCredential: 'prod-deploy-ssh',
@@ -31,6 +42,17 @@ phpCdPipeline(
     ],
     // 备用生产：Mac mini。volumeRoot 必须写，macOS 上没有 /data/volumes。
     backup            : [
+        secretEnv    : [
+            APP_KEY: 'vega-server-backup-app-key',
+            DB_PASSWORD: 'vega-server-backup-db-password',
+            REDIS_PASSWORD: 'vega-server-backup-redis-password',
+            ACCESS_KEY: 'vega-server-backup-access-key',
+            SECRET_KEY: 'vega-server-backup-secret-key',
+            ATRIA_CLIENT_SECRET: 'vega-server-backup-atria-client-secret',
+            SVG_ATRIA_CLIENT_SECRET: 'vega-server-backup-svg-atria-client-secret',
+            TOS_ACCESS_KEY: 'vega-server-backup-tos-access-key',
+            TOS_SECRET_KEY: 'vega-server-backup-tos-secret-key',
+        ],
         target      : 'backup-mini',
         stackDir    : '/Users/mario/docker/vega-server',
         volumeRoot  : '/Users/mario/docker/vega-server/volume',

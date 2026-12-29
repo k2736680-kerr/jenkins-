@@ -1,7 +1,7 @@
 155 共享库 mirror 的只读快照。执行来源是线上 mirror，不是本目录。
 来源：155 容器内 /var/jenkins_home/jenkins-library-mirror（宿主 /data/volumes/jenkins/jenkins-library-mirror）
 分支：master（GitHub Ad-Quanta/jenkins-library master 同步）
-快照时间：2026-12-25
-线上提交：31bb24c refactor(stages): streamline cdCore and frontend pipeline stages
-说明：Jenkins 读的是 155 mirror。2026-12-25 已同步 opsAction（53a00d7）、wedataCiReviewGate（a7003ed）、cdCore 与 frontendCdPipeline（fb89d23、31bb24c）到线上 31bb24c。其余文件仍是此前快照，完整树以线上 mirror 为准。
+快照时间：2026-12-29
+线上提交：32e1f35 fix(secretEnv): preserve original file mode and group (in-place fallback when chgrp denied)
+说明：Jenkins 读的是 155 mirror。2026-12-29 已同步 ADQ-809（compose override 自动合并、cdSecretEnv 纯 ASCII base64 流注入、secretYaml、dry-run python3 校验、保留原文件权限与属组）及此前 31bb24c..32e1f35 全部变更到线上 32e1f35。
 回退标签（mirror）：pre-platform-unify-20261222T053634Z（切换前的 master 7627a9f）

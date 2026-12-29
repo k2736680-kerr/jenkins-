@@ -14,6 +14,7 @@
 | 编译镜像 | 各业务 Dockerfile 里的 `ARG GO_IMAGE`：现为 `golang:1.26.1`（spica-go）、`golang:1.27.4`（vega-api） |
 | 运行 / 基础镜像 | `go-runtime:alpine3.20-r4-amd64` / `-arm64`；`php-ci:composer2-r1-amd64`；`php-runtime:8.5-fpm-nginx-amd64` / `-arm64` / `-jre17-amd64`；`php-runtime:8.5-hyperf-amd64` / `-arm64`；`node-build:26-bookworm-r1-amd64` / `-arm64`；`node-runtime:26-bookworm-slim-r1-amd64` / `-arm64`（Next，见下。deps 镜像不进基线） |
 | 工具 | `curl` `git` `sha256sum` `gzip` `tar`（没有 python3，脚本用 sh / sed / grep） |
+| 透明代理 | 宿主机运行 `mihomo.service`（`/home/linuxbrew/.linuxbrew/opt/mihomo/bin/mihomo -d /etc/mihomo`，`Meta` TUN `198.18.0.1/30`，DNS `198.18.0.2`，排除内网与 Tailscale 网段，国内直连）；`jenkins-agent` 容器内不配 `HTTP(S)_PROXY` 环境变量。`mac-01` 同样使用 `mihomo`（LaunchDaemon `com.moyoung.mihomo`） |
 | 安装方式 | 一律系统级、持久，不用临时容器 |
 
 镜像加速列表：

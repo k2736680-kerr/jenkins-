@@ -27,4 +27,14 @@
 2. 用到本项目镜像的服务，镜像等于本次镜像。还有 `:latest` 就失败，避免 override 里的 `image` 盖掉本次镜像。
 3. 健康检查里的容器名都在 compose 里。
 
+## Override 与敏感配置注入（ADQ-809）
+
+- **业务服务（`deploy.sh`）**：未传 `-f`，Docker Compose 自动合并同目录 override；`seed_override()` 识别 `.yaml` / `.yml` / `compose.override.*`，已有任意一种时不重复新建空文件。
+- **中间件（`composeDeploy.groovy`）**：默认 `docker compose` 模式下自动探测 `docker-compose.override.{yaml,yml}` / `compose.override.{yaml,yml}`（先 compose 同目录，再看栈根目录），存在则追加 `-f <override>` 合并，不存在保持原命令不变；跳过自定义 `composeCmd`（如 `jumpserver` 的 `bash compose.sh`）。
+- **敏感配置（`secretEnv` / `secretYaml`）**：
+  - `.env` 型：`secretEnv: [ENV_KEY: 'jenkins-cred-id']`（Secret text），`.env` 中写 `ENV_KEY=${ENV_KEY}` 或旧值；
+  - `config.yaml` 型：`secretYaml: [file: 'config.yaml', keys: ['database.password': 'jenkins-cred-id']]`（嵌套路径，保留注释与缩进）；
+  - 统一由 `cdSecretEnv.groovy` 以纯 ASCII `KEY:BASE64` 流经 stdin 传给目标机 `inject-env-secrets.py` 原地原子替换（先备份 `0600` 到 `.archive/config/`、保留原文件权限和属组，无 `chgrp` 权限时原地覆写保留 inode、全程 `set +x`、日志零明文、构建节点无需 `python3`）。
+  - `composeDeploy.groovy` 先执行 `remotePre`（如 `magpie` 刷新模板），再注入 `secretEnv`；`cdDryRun` / `composeDryRun` 会自动校验目标机 `python3` 和 override 状态。
+
 规则摘要也写在 `所有项目通用规则.md`「compose 两种写法都支持」。

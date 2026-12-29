@@ -31,6 +31,9 @@ goCdPipeline(
         healthWaitSec : 120,
     ],
     prod              : [
+        secretEnv    : [
+            DB_PASSWORD: 'spica-go-prod-db-password',
+        ],
         target       : 'prod-200-18185',
         host         : '10.0.10.200',
         sshCredential: 'prod-deploy-ssh',

@@ -37,11 +37,21 @@ phpCdPipeline(
         hostGateway  : '10.0.80.214',
     ],
     prod              : [
+        secretEnv    : [
+            APP_KEY: 'deneb-prod-app-key',
+            DB_PASSWORD: 'deneb-prod-db-password',
+            REDIS_PASSWORD: 'deneb-prod-redis-password',
+        ],
         target       : 'prod-5',
         publishPort  : '18010',
         hostGateway  : 'host-gateway',
     ],
     backup            : [
+        secretEnv    : [
+            APP_KEY: 'deneb-backup-app-key',
+            DB_PASSWORD: 'deneb-backup-db-password',
+            REDIS_PASSWORD: 'deneb-backup-redis-password',
+        ],
         target       : 'backup-mini',
         stackDir     : '/Users/mario/docker/deneb',
         volumeRoot   : '/Users/mario/docker/deneb/volume',

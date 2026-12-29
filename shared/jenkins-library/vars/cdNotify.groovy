@@ -81,19 +81,40 @@ def call(String event, Map args = [:]) {
             def backupTarget = txt(env.CD_BACKUP_TARGET)
             def backupOk = env.CD_BACKUP_DEPLOYED == 'true'
             def backupFailed = backupTarget && !backupOk
-            def rows = [['合分支', merger], ['写代码', author], ['版本', sha], ['说明', subject]]
-            if (requester) {
-                rows << ['申请人', requester]
-            }
-            if (releaseNote) {
-                rows << ['发布说明', releaseNote]
-            }
-            if (approvedAt) {
-                rows << ['审批时间', approvedAt]
+            def tagFailed = env.CD_GIT_TAG_FAILED == 'true'
+            def tagName = txt(env.CD_GIT_TAG_NAME)
+            def tagError = txt(env.CD_GIT_TAG_ERROR)
+            def rows = [['版本', sha]]
+            if (tagFailed) {
+                rows << ['标签', tagError ? "失败（${tagError}）" : '失败']
+            } else if (tagName) {
+                rows << ['标签', tagName]
             }
             if (backupTarget) {
                 rows << ['备用服', backupOk ? "成功（${backupTarget}）" : "失败（${backupTarget}，待补发）"]
             }
+            if (releaseNote) {
+                rows << ['发布说明', releaseNote]
+            }
+            if (subject) {
+                rows << ['提交说明', subject]
+            }
+            if (merger) {
+                rows << ['合分支', merger]
+            }
+            if (author) {
+                rows << ['写代码', author]
+            }
+            def prodApplicant = requester ?: trigger
+            if (prodApplicant) {
+                rows << ['申请人', prodApplicant]
+            }
+            if (trigger && prodApplicant && trigger != prodApplicant) {
+                rows << ['点构建', trigger]
+            }
+            def approverShortTime = approvedAt ? approvedAt.replaceFirst(/^\d{4}-\d{2}-\d{2}\s+/, '') : ''
+            def approverText = (approver ?: '未知') + (approverShortTime ? "（${approverShortTime}）" : '')
+            rows << ['审批人', approverText]
             if (env.CD_BACKUP_ONLY == 'true') {
                 // 只发备用服：生产环境没动，文案里不能出现「生产环境已发布」
                 card = [
@@ -112,7 +133,7 @@ def call(String event, Map args = [:]) {
                 envName : backupTarget ? "${branch}→生产环境+备用" : "${branch}→生产环境",
                 headline: backupFailed ? "【${branch} → 生产环境】成功，备用服失败" :
                           (backupTarget ? "【${branch} → 生产环境 + 备用服】部署成功" : "【${branch} → 生产环境】部署成功"),
-                who     : approver ?: '未知',
+                who     : '',
                 whoLabel: '审批人',
                 rows    : rows,
                 tip     : backupFailed ? '生产环境已上线；备用服失败，请人工补发。' : '',
@@ -210,8 +231,9 @@ def call(String event, Map args = [:]) {
             return
     }
 
-    // 每张卡片都写触发人；提交人是机器时，找人看触发人
-    if (trigger && !(card.rows ?: []).any { it instanceof List && it[0] == '点构建' }) {
+    // 每张卡片都写触发人；提交人是机器时，找人看触发人（prodDeployed 已按顺序放在人员分组中）
+    def hasPersonRow = (card.rows ?: []).any { it instanceof List && it[0] in ['点构建', '申请人'] }
+    if (trigger && !(event == 'prodDeployed' && env.CD_BACKUP_ONLY != 'true' && hasPersonRow) && !hasPersonRow) {
         card.rows = [['点构建', trigger]] + (card.rows ?: [])
     }
     card.credentialId = txt(args.credentialId) ?: 'dingtalk-webhook'

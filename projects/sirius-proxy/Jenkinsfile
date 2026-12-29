@@ -18,10 +18,10 @@ goCdPipeline(
         entry                 : 'sirius-proxy',
     ],
 
-    test                : [ target: 'test-214', publishPort: '8083',],
-    prod                : [ target: 'prod-5',
+    test                : [target: 'test-214', publishPort: '8083',],
+    prod                : [ secretEnv: [DB_PASSWORD: 'sirius-proxy-prod-db-password', ALIYUN_ACCESS_KEY_ID: 'sirius-proxy-prod-aliyun-access-key-id', ALIYUN_ACCESS_KEY_SECRET: 'sirius-proxy-prod-aliyun-access-key-secret', PG_PASSWORD: 'sirius-proxy-prod-pg-password'], target: 'prod-5',
                             publishPort: '8083',],
-    backup              : [ target: 'backup-mini',
+    backup              : [ secretEnv: [DB_PASSWORD: 'sirius-proxy-backup-db-password', ALIYUN_ACCESS_KEY_ID: 'sirius-proxy-backup-aliyun-access-key-id', ALIYUN_ACCESS_KEY_SECRET: 'sirius-proxy-backup-aliyun-access-key-secret', PG_PASSWORD: 'sirius-proxy-backup-pg-password'], target: 'backup-mini',
                             stackDir: '/Users/mario/docker/sirius-proxy',
                             publishPort: '8083',],
 

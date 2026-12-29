@@ -26,6 +26,6 @@ goCdPipeline(
                          health: [type: 'http', port: '{publishPort}', path: '/healthz', ok: [200]] ]],
     ],
 
-    test                : [ target: 'test-214', publishPort: '9501' ],
-    prod                : [ target: 'prod-8', publishPort: '9501' ],
+    test                : [target: 'test-214', publishPort: '9501' ],
+    prod                : [ secretEnv: [API_KEY: 'weather-api-prod-api-key', DB_PASSWORD: 'weather-api-prod-db-password', WEATHER_API_KEY: 'weather-api-prod-weather-api-key', RAPIDAPI_KEY: 'weather-api-prod-rapidapi-key'], target: 'prod-8', publishPort: '9501' ],
 )

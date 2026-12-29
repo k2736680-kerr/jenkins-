@@ -31,6 +31,37 @@ def call(Map img, String envName) {
     def work = ".image-deploy-${envName}"
     sh "rm -rf '${work}' && mkdir -p '${work}'"
 
+    // 若配置了 secretEnv / secretYaml，在切换/迁移前安全注入目标机配置文件（先确认 composeFile 存在）
+    def hasSecretEnv = (e.secretEnv instanceof Map && !e.secretEnv.isEmpty())
+    def hasSecretYaml = (e.secretYaml instanceof Map && !e.secretYaml.isEmpty())
+    if (hasSecretEnv || hasSecretYaml) {
+        if (e.deploy?.composeFile && !fileExists(e.deploy.composeFile)) {
+            error("找不到业务仓 compose：${e.deploy.composeFile}（deploy.composeFile）")
+        }
+        if (hasSecretEnv) {
+            cdSecretEnv.inject(
+                secretEnv    : e.secretEnv,
+                envFile      : e.envFile,
+                host         : e.host,
+                sshPort      : e.sshPort,
+                sshUser      : e.sshUser,
+                sshCredential: e.sshCredential,
+                backupDir    : "${e.stackDir}/.archive/config",
+            )
+        }
+        if (hasSecretYaml) {
+            cdSecretEnv.injectYaml(
+                secretYaml   : e.secretYaml,
+                stackDir     : e.stackDir,
+                host         : e.host,
+                sshPort      : e.sshPort,
+                sshUser      : e.sshUser,
+                sshCredential: e.sshCredential,
+                backupDir    : "${e.stackDir}/.archive/config",
+            )
+        }
+    }
+
     withCredentials([
         sshUserPrivateKey(credentialsId: e.sshCredential, keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_CRED_USER'),
         usernamePassword(credentialsId: e.registryCredential, usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD'),

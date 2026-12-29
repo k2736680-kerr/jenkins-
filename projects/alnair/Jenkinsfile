@@ -18,8 +18,8 @@ goCdPipeline(
         entry                 : 'alnair-ad-api',
     ],
 
-    test                : [ target: 'test-214', publishPort: '18081',],
-    prod                : [ target: 'prod-200', publishPort: '9001',],
+    test                : [target: 'test-214', publishPort: '18081',],
+    prod                : [ secretYaml: [file: '/data/stacks/alnair/config.yaml', keys: ['tos.access_key': 'alnair-prod-tos-access-key', 'tos.secret_key': 'alnair-prod-tos-secret-key']], target: 'prod-200', publishPort: '9001',],
 
     deploy              : [
         containerPort : '8081',
